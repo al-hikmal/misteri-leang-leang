@@ -1,64 +1,17 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
-
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Misteri Leang-Leang</title>
-    <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;700&family=Alegreya+Sans:wght@500;700&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
-    <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.module.js" } }
-    </script>
-</head>
-
-<body>
-    <div id="hud">
-        <div id="zone" class="box"></div>
-        <div id="gems" class="box"></div>
-    </div>
-    <button id="snd" class="box">Narator suara: mati</button>
-    <div id="obj" class="box"></div>
-    <button id="act" hidden>Interaksi (E)</button>
-    <div id="toast" class="box"></div>
-    <div id="dlg" class="box" hidden>
-        <h3 id="dt"></h3>
-        <p id="dtx"></p>
-        <div id="opts"></div>
-        <p id="fb"></p><button id="nxt"></button>
-    </div>
-    <div id="start" class="scr">
-        <div class="box">
-            <h1>Misteri Leang-Leang</h1>
-            <p>Kamu seorang arkeolog muda di Taman Prasejarah Leang-Leang, Maros. Sebuah catatan tua menyebut pesan
-                leluhur yang terkunci oleh empat kepingan pengetahuan. Jelajahi gerbang, jalur karst, dan gua-gua purba
-                untuk menemukannya.</p>
-            <ul>
-                <li>Gerak: W A S D atau tombol panah. Di layar sentuh, geser di sisi kiri.</li>
-                <li>Arah pandang: seret mouse atau geser di sisi kanan layar.</li>
-                <li>Ikuti titik emas, lalu tekan E atau tombol Interaksi.</li>
-            </ul>
-            <button id="go">Mulai petualangan</button>
-        </div>
-    </div>
-    <div id="end" class="scr" hidden>
-        <div class="box">
-            <h1>Misteri terpecahkan</h1>
-            <p>Keempat kepingan menyatu dan pesan leluhur terbaca: “Kami meninggalkan jejak agar kalian ingat dari mana
-                manusia berasal. Jagalah ia.”</p>
-            <ul>
-                <li>Leang-Leang ada di Maros, bagian dari karst Maros-Pangkep.</li>
-                <li>Karst terbentuk dari batu gamping yang larut oleh air.</li>
-                <li>Cap tangan dibuat dengan menyemburkan pigmen di sekitar telapak tangan.</li>
-                <li>Alat batu menunjukkan manusia purba pernah hidup di sini.</li>
-            </ul>
-            <button id="restart">Main lagi</button>
-        </div>
-    </div>
-
-    <noscript>Game ini membutuhkan JavaScript.</noscript>
-    <script type="module" src="src/main.js"></script>
-</body>
-
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Misteri Leang-Leang: The Lost Message of Ancient Civilization</title>
+    <meta name="description" content="Game edukasi 3D berbasis Three.js yang berlatar di Taman Arkeologi Leang-Leang, Maros, Sulawesi Selatan." />
+    <meta property="og:title" content="Misteri Leang-Leang: The Lost Message of Ancient Civilization" />
+    <meta property="og:description" content="Game edukasi 3D berbasis Three.js yang berlatar di Taman Arkeologi Leang-Leang, Maros, Sulawesi Selatan." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body data-state="title">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>
