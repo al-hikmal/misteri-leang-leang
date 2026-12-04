@@ -1,0 +1,563 @@
+export type GamePhase =
+  | 'loading'
+  | 'title'
+  | 'playing'
+  | 'inspecting'
+  | 'puzzle'
+  | 'paused'
+  | 'transition'
+  | 'gameover';
+
+export type DifficultyId = 'explorer' | 'hard' | 'nightmare' | 'hardcore';
+
+export type CameraMode = 'firstPerson' | 'thirdPerson' | 'inspection' | 'topDown';
+
+export type GraphicsPreset = 'performance' | 'balanced' | 'quality' | 'ultra';
+
+export type ResolutionOption = '1280x720' | '1920x1080' | '2560x1440';
+
+export type RenderScaleOption = 0.5 | 0.75 | 1.0 | 1.25;
+
+export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
+
+export type ShadowQualityTier = 'low' | 'medium' | 'high';
+
+export type AntiAliasingMode = 'off' | 'msaa' | 'smaa';
+
+export interface GraphicsSettings {
+  preset: GraphicsPreset;
+  resolution: ResolutionOption;
+  renderScale: RenderScaleOption;
+  textureQuality: QualityTier;
+  antiAliasing: AntiAliasingMode;
+  shadowQuality: ShadowQualityTier;
+  viewDistance: ShadowQualityTier;
+  ambientOcclusion: boolean;
+  sharpness: number; // 0 to 1
+}
+
+export interface AudioSettings {
+  masterVolume: number; // 0..1
+  musicVolume: number;
+  sfxVolume: number;
+  ambientVolume: number;
+  muted: boolean;
+}
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  label: string;
+  subtitle: string;
+  hintsAvailable: number;
+  batteryDrainMultiplier: number;
+  startingBatteryCells: number;
+  batteryCellChargeAmount: number;
+  flashlightFlickerThreshold: number;
+  showObjectiveMarkers: boolean;
+  mapRevealsUnvisited: boolean;
+  scoreMultiplier: number;
+  maxPuzzleMistakes: number; // 99 = tolerant (unlimited practical retries)
+  puzzleStageCountBonus: number; // 0 = base 2 stages, 1 = 3 stages, 2 = 4 stages
+  requiredLevel1Boards: number;
+  requiredLevel1Analyses: number;
+  requiredLevel2Stations: number;
+  requiredLevel2Analyses: number;
+  requiredLevel3Stations: number;
+  requiredLevel3Analyses: number;
+  requiredLevel3Artifacts: number;
+  puzzleComplexity: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: 'equipment' | 'document' | 'fragment' | 'artifact';
+  description: string;
+  acquiredAtLevel: number;
+  iconKey: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  title: string;
+  classification: 'Fakta Arkeologi Terverifikasi' | 'Catatan Ekspedisi (Fiksi)';
+  levelId: number;
+  summary: string;
+  detail: string;
+  discoveredAt: string;
+}
+
+export interface QuestObjective {
+  id: string;
+  levelId: number;
+  title: string;
+  completed: boolean;
+  lockedReason?: string;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface PlayerPositionSnapshot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface LevelClearRecord {
+  bestScore: number;
+  bestRank: string;
+  precision: number;
+  completeness: number;
+  clearCount: number;
+}
+
+export interface GameStateData {
+  currentLevel: number;
+  highestUnlockedLevel: number;
+  currentDifficulty: DifficultyId;
+  cameraMode: CameraMode;
+  collectedFragments: string[]; // 'JEJAK' | 'KEHIDUPAN' | 'KETERAMPILAN' | 'AMANAH'
+  collectedResearchItems: string[];
+  collectedSampleIds: string[];
+  analyzedSampleIds: string[];
+  collectedArtifactIds: string[];
+  analyzedArtifactIds: string[];
+  unlockedMuseumIds: string[];
+  discoveredHiddenRoutes: string[];
+  solvedPuzzleIds: string[];
+  hintsRemaining: number;
+  hintsUsed: number;
+  batteryCells: number;
+  puzzleMistakesTotal: number;
+  researchMistakesTotal: number;
+  expeditionCompleted: boolean;
+  archaeologistChallengeActive: boolean;
+  archaeologistChallengeCompleted: boolean;
+  replayVariants: Record<number, number>;
+  levelClearStats: Record<number, LevelClearRecord>;
+  inventory: InventoryItem[];
+  journalEntries: JournalEntry[];
+  playerPosition: PlayerPositionSnapshot;
+  score: number;
+  playTime: number;
+  flashlightOn: boolean;
+  flashlightBattery: number; // 0..100
+  completedQuests: string[];
+  unlockedAchievements: string[];
+  graphicsSettings: GraphicsSettings;
+  audioSettings: AudioSettings;
+  hasMap: boolean;
+  gateUnlocked: boolean;
+  inspectedCount: number;
+}
+
+export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
+  explorer: {
+    id: 'explorer',
+    label: 'Explorer',
+    subtitle: 'Edukasi & eksplorasi santai, penanda penuh, 5 petunjuk, dan baterai awet.',
+    hintsAvailable: 5,
+    batteryDrainMultiplier: 0.6,
+    startingBatteryCells: 2,
+    batteryCellChargeAmount: 60,
+    flashlightFlickerThreshold: 12,
+    showObjectiveMarkers: true,
+    mapRevealsUnvisited: true,
+    scoreMultiplier: 1.0,
+    maxPuzzleMistakes: 99,
+    puzzleStageCountBonus: 0,
+    requiredLevel1Boards: 2,
+    requiredLevel1Analyses: 1,
+    requiredLevel2Stations: 3,
+    requiredLevel2Analyses: 2,
+    requiredLevel3Stations: 1,
+    requiredLevel3Analyses: 1,
+    requiredLevel3Artifacts: 1,
+    puzzleComplexity: 'Standar (2 Tahap)',
+  },
+  hard: {
+    id: 'hard',
+    label: 'Hard',
+    subtitle: 'Observasi teliti, 3 petunjuk terbatas, 4 batas kesalahan puzzle, dan riset lebih ketat.',
+    hintsAvailable: 3,
+    batteryDrainMultiplier: 1.0,
+    startingBatteryCells: 1,
+    batteryCellChargeAmount: 45,
+    flashlightFlickerThreshold: 16,
+    showObjectiveMarkers: true,
+    mapRevealsUnvisited: true,
+    scoreMultiplier: 1.35,
+    maxPuzzleMistakes: 4,
+    puzzleStageCountBonus: 1,
+    requiredLevel1Boards: 3,
+    requiredLevel1Analyses: 2,
+    requiredLevel2Stations: 4,
+    requiredLevel2Analyses: 3,
+    requiredLevel3Stations: 2,
+    requiredLevel3Analyses: 2,
+    requiredLevel3Artifacts: 2,
+    puzzleComplexity: 'Menengah (3 Tahap)',
+  },
+  nightmare: {
+    id: 'nightmare',
+    label: 'Nightmare',
+    subtitle: 'Tanpa penanda 3D, peta kabur, 1 petunjuk kriptik, dan manajemen baterai ketat.',
+    hintsAvailable: 1,
+    batteryDrainMultiplier: 1.5,
+    startingBatteryCells: 1,
+    batteryCellChargeAmount: 35,
+    flashlightFlickerThreshold: 22,
+    showObjectiveMarkers: false,
+    mapRevealsUnvisited: false,
+    scoreMultiplier: 1.75,
+    maxPuzzleMistakes: 3,
+    puzzleStageCountBonus: 1,
+    requiredLevel1Boards: 3,
+    requiredLevel1Analyses: 3,
+    requiredLevel2Stations: 5,
+    requiredLevel2Analyses: 4,
+    requiredLevel3Stations: 2,
+    requiredLevel3Analyses: 2,
+    requiredLevel3Artifacts: 3,
+    puzzleComplexity: 'Tinggi (3 Tahap + Kriptik)',
+  },
+  hardcore: {
+    id: 'hardcore',
+    label: 'Hardcore',
+    subtitle: 'Nol petunjuk, nol baterai cadangan awal, 100% riset wajib, batas 2 salah reset puzzle.',
+    hintsAvailable: 0,
+    batteryDrainMultiplier: 2.1,
+    startingBatteryCells: 0,
+    batteryCellChargeAmount: 25,
+    flashlightFlickerThreshold: 26,
+    showObjectiveMarkers: false,
+    mapRevealsUnvisited: false,
+    scoreMultiplier: 2.25,
+    maxPuzzleMistakes: 2,
+    puzzleStageCountBonus: 2,
+    requiredLevel1Boards: 3,
+    requiredLevel1Analyses: 3,
+    requiredLevel2Stations: 5,
+    requiredLevel2Analyses: 5,
+    requiredLevel3Stations: 3,
+    requiredLevel3Analyses: 3,
+    requiredLevel3Artifacts: 3,
+    puzzleComplexity: 'Maksimal (4 Tahap + Ketat)',
+  },
+};
+
+export const GRAPHICS_PRESETS: Record<GraphicsPreset, Omit<GraphicsSettings, 'preset'>> = {
+  performance: {
+    resolution: '1280x720',
+    renderScale: 0.75,
+    textureQuality: 'low',
+    antiAliasing: 'off',
+    shadowQuality: 'low',
+    viewDistance: 'low',
+    ambientOcclusion: false,
+    sharpness: 0.15,
+  },
+  balanced: {
+    resolution: '1920x1080',
+    renderScale: 1.0,
+    textureQuality: 'medium',
+    antiAliasing: 'msaa',
+    shadowQuality: 'medium',
+    viewDistance: 'medium',
+    ambientOcclusion: false,
+    sharpness: 0.25,
+  },
+  quality: {
+    resolution: '1920x1080',
+    renderScale: 1.0,
+    textureQuality: 'high',
+    antiAliasing: 'smaa',
+    shadowQuality: 'high',
+    viewDistance: 'high',
+    ambientOcclusion: true,
+    sharpness: 0.35,
+  },
+  ultra: {
+    resolution: '2560x1440',
+    renderScale: 1.25,
+    textureQuality: 'ultra',
+    antiAliasing: 'smaa',
+    shadowQuality: 'high',
+    viewDistance: 'high',
+    ambientOcclusion: true,
+    sharpness: 0.45,
+  },
+};
+
+export const ALL_ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'first_expedition',
+    title: 'Langkah Pertama di Maros',
+    description: 'Memasuki kawasan gerbang Taman Prasejarah Leang-Leang.',
+    unlocked: false,
+  },
+  {
+    id: 'cartographer',
+    title: 'Kartografer Lapangan',
+    description: 'Mengambil Peta Penelitian Kawasan Karst Maros-Pangkep di Pos Penjaga.',
+    unlocked: false,
+  },
+  {
+    id: 'field_scholar',
+    title: 'Pembaca Jejak Prasejarah',
+    description: 'Mempelajari seluruh papan informasi dan analisis riset Level 1.',
+    unlocked: false,
+  },
+  {
+    id: 'beyond_the_gate',
+    title: 'Menembus Lembah Karst',
+    description: 'Memecahkan segel prasasti Gerbang Leang-Leang dan masuk ke Jalur Karst.',
+    unlocked: false,
+  },
+  {
+    id: 'karst_researcher',
+    title: 'Peneliti Lapangan Karst',
+    description: 'Menganalisis minimal 5 sampel geologi, seni cadas, dan ekologi Maros.',
+    unlocked: false,
+  },
+  {
+    id: 'kepingan_jejak',
+    title: 'Penjaga Kepingan JEJAK',
+    description: 'Menyelesaikan sintesis Lembah Karst dan memperoleh Kepingan Pengetahuan I: JEJAK.',
+    unlocked: false,
+  },
+  {
+    id: 'hidden_route_explorer',
+    title: 'Penjelajah Jalur Rahasia',
+    description: 'Menemukan celah tersembunyi di tebing karst atau Sanctum The Lost Archive.',
+    unlocked: false,
+  },
+  {
+    id: 'artifact_analyst',
+    title: 'Analis Artefak Laboratorium',
+    description: 'Memverifikasi minimal 4 artefak bersejarah di tab Analisis Artefak.',
+    unlocked: false,
+  },
+  {
+    id: 'museum_curator',
+    title: 'Kurator Museum Digital',
+    description: 'Membuka dan mengarsipkan minimal 5 koleksi resmi di Museum Digital.',
+    unlocked: false,
+  },
+  {
+    id: 'lost_archive_guardian',
+    title: 'Penjaga Amanah Leang-Leang',
+    description: 'Menyelesaikan The Lost Archive, menyatukan 4 Kepingan Pengetahuan, dan menyingkap pesan pelestarian.',
+    unlocked: false,
+  },
+  {
+    id: 'master_precision',
+    title: 'Penilai Ketelitian Agung',
+    description: 'Meraih Peringkat S atau A dengan Ketelitian ≥ 85% dan Kelengkapan Penelitian ≥ 80%.',
+    unlocked: false,
+  },
+  {
+    id: 'archaeologist_champion',
+    title: 'Juara Tantangan Arkeolog',
+    description: 'Menaklukkan Ujian Tantangan Arkeolog pada mode ketat di The Lost Archive.',
+    unlocked: false,
+  },
+  {
+    id: 'replay_scholar',
+    title: 'Peneliti Komparatif',
+    description: 'Memainkan ulang bab ekspedisi menggunakan variasi puzzle berbeda.',
+    unlocked: false,
+  },
+  {
+    id: 'hardcore_archaeologist',
+    title: 'Arkeolog Tanpa Kompromi',
+    description: 'Menyelesaikan ekspedisi pada tingkat kesulitan Nightmare atau Hardcore.',
+    unlocked: false,
+  },
+];
+
+export interface LevelMetadata {
+  id: number;
+  code: string;
+  title: string;
+  subtitle: string;
+  locationLabel: string;
+  isFictional: boolean;
+  playableInCurrentBuild: boolean;
+  sprintAllowed: boolean;
+  spawnPosition: PlayerPositionSnapshot;
+}
+
+export const LEVEL_METADATA: LevelMetadata[] = [
+  {
+    id: 0,
+    code: 'LEVEL 0',
+    title: 'Prologue: The Forgotten Journal',
+    subtitle: 'Ruang Penelitian Arkeologi',
+    locationLabel: 'Ruang Studi Makassar (Fiksi)',
+    isFictional: true,
+    playableInCurrentBuild: true,
+    sprintAllowed: false,
+    spawnPosition: { x: 0, y: 0, z: 3.2, yaw: 0 },
+  },
+  {
+    id: 1,
+    code: 'LEVEL 1',
+    title: 'Gate of Leang-Leang',
+    subtitle: 'Pintu Masuk Taman Prasejarah',
+    locationLabel: 'Taman Prasejarah Leang-Leang, Maros',
+    isFictional: false,
+    playableInCurrentBuild: true,
+    sprintAllowed: true,
+    spawnPosition: { x: 0, y: 0, z: 24, yaw: 0 },
+  },
+  {
+    id: 2,
+    code: 'LEVEL 2',
+    title: 'The Karst Expedition',
+    subtitle: 'Jalur Karst & Persawahan Maros',
+    locationLabel: 'Lembah Karst Maros-Pangkep',
+    isFictional: false,
+    playableInCurrentBuild: true,
+    sprintAllowed: true,
+    spawnPosition: { x: 0, y: 0, z: 26, yaw: 0 },
+  },
+  {
+    id: 3,
+    code: 'LEVEL 3',
+    title: 'The Lost Archive',
+    subtitle: 'Sanctum Bawah Karst & Amanah Warisan (Endgame)',
+    locationLabel: 'Ruang Arsip Bawah Karst Maros (Fiksi Terinspirasi Situs)',
+    isFictional: true,
+    playableInCurrentBuild: true,
+    sprintAllowed: true,
+    spawnPosition: { x: 0, y: 0, z: 20, yaw: 0 },
+  },
+];
+
+export function createDefaultGraphicsSettings(preset: GraphicsPreset = 'balanced'): GraphicsSettings {
+  return {
+    preset,
+    ...GRAPHICS_PRESETS[preset],
+  };
+}
+
+export function createDefaultAudioSettings(): AudioSettings {
+  return {
+    masterVolume: 0.75,
+    musicVolume: 0.55,
+    sfxVolume: 0.8,
+    ambientVolume: 0.7,
+    muted: false,
+  };
+}
+
+export function createInitialGameState(
+  difficulty: DifficultyId = 'explorer',
+  levelId = 1,
+): GameStateData {
+  const diffCfg = getDifficultyConfig(difficulty);
+  const meta = LEVEL_METADATA.find((l) => l.id === levelId) ?? LEVEL_METADATA[1];
+  return {
+    currentLevel: levelId,
+    highestUnlockedLevel: Math.max(1, levelId),
+    currentDifficulty: difficulty,
+    cameraMode: 'firstPerson',
+    collectedFragments: levelId >= 3 ? ['JEJAK'] : [],
+    collectedResearchItems: [],
+    collectedSampleIds: [],
+    analyzedSampleIds: [],
+    collectedArtifactIds: [],
+    analyzedArtifactIds: [],
+    unlockedMuseumIds: [],
+    discoveredHiddenRoutes: [],
+    solvedPuzzleIds: [],
+    hintsRemaining: diffCfg.hintsAvailable,
+    hintsUsed: 0,
+    batteryCells: diffCfg.startingBatteryCells,
+    puzzleMistakesTotal: 0,
+    researchMistakesTotal: 0,
+    expeditionCompleted: false,
+    archaeologistChallengeActive: false,
+    archaeologistChallengeCompleted: false,
+    replayVariants: { 0: 0, 1: 0, 2: 0, 3: 0 },
+    levelClearStats: {},
+    inventory: [
+      {
+        id: 'field_flashlight',
+        name: 'Senter Lapangan LED',
+        category: 'equipment',
+        description:
+          'Senter ekspedisi berdaya tinggi untuk menyingkap ukiran gua gelap dan jalur rahasia. Tekan F untuk menyalakan, R untuk mengisi ulang baterai.',
+        acquiredAtLevel: levelId,
+        iconKey: 'flashlight',
+      },
+      {
+        id: 'researcher_notebook',
+        name: 'Buku Catatan & Alat Analisis',
+        category: 'document',
+        description:
+          'Catatan lapangan serta instrumen verifikasi sampel dan artefak arkeologi. Tekan J untuk Jurnal, N untuk Panel Riset & Artefak.',
+        acquiredAtLevel: levelId,
+        iconKey: 'journal',
+      },
+    ],
+    journalEntries: [
+      {
+        id: 'intro_leang_leang',
+        title: 'Ekspedisi Awal: Taman Prasejarah Leang-Leang',
+        classification: 'Fakta Arkeologi Terverifikasi',
+        levelId: 1,
+        summary: 'Kawasan karst Maros-Pangkep menyimpan salah satu jejak seni cadas tertua di dunia.',
+        detail:
+          'Taman Prasejarah Leang-Leang terletak di Kabupaten Maros, Sulawesi Selatan, di tengah bentang alam menara karst kapur. Situs seperti Leang Pettae dan Leang Pettakere terkenal karena lukisan cadas prasejarah berupa cap tangan (hand stencil) berpigmen oker merah dan figur fauna endemik.',
+        discoveredAt: 'Awal Ekspedisi',
+      },
+    ],
+    playerPosition: { ...meta.spawnPosition },
+    score: 0,
+    playTime: 0,
+    flashlightOn: levelId === 3,
+    flashlightBattery: 100,
+    completedQuests: [],
+    unlockedAchievements: ['first_expedition'],
+    graphicsSettings: createDefaultGraphicsSettings('balanced'),
+    audioSettings: createDefaultAudioSettings(),
+    hasMap: levelId > 1,
+    gateUnlocked: levelId > 1,
+    inspectedCount: 0,
+  };
+}
+
+export function getDifficultyConfig(id: DifficultyId): DifficultyConfig {
+  return DIFFICULTY_CONFIGS[id] ?? DIFFICULTY_CONFIGS.explorer;
+}
+
+export function calculateScoreAward(basePoints: number, difficulty: DifficultyId): number {
+  const mult = getDifficultyConfig(difficulty).scoreMultiplier;
+  return Math.round(basePoints * mult);
+}
+
+export function canUnlockLevel1Gate(
+  state: Pick<GameStateData, 'hasMap' | 'solvedPuzzleIds'>,
+): boolean {
+  return state.hasMap && state.solvedPuzzleIds.includes('puzzle_l1_gate_seal');
+}
+
+export function computeCompassHeadingDegrees(yawRadians: number): number {
+  // In Three.js, yaw=0 faces -Z (North). Rotating left (+yaw) faces West (270 deg).
+  const deg = ((-yawRadians * 180) / Math.PI) % 360;
+  return (deg + 360) % 360;
+}
+
+export function getCardinalLabel(deg: number): string {
+  const dirs = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL'];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return dirs[idx];
+}

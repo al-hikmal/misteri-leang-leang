@@ -1,434 +1,291 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { GameHud, NearestTarget } from './components/GameHud';
-import {
-  DialogData,
-  DialogModal,
-  EndingModal,
-  IntroOverlay,
-  JournalModal,
-  PauseModal,
-  QuizModal,
-} from './components/Modals';
-import { TitleOverlay } from './components/TitleOverlay';
-import {
-  FINAL_PUZZLE,
-  GUARDIAN_DIALOGS,
-  KNOWLEDGE_CARDS,
-  ZONE_QUIZZES,
-} from './data/content.js';
-import { ZONES } from './environment/leang-leang/SiteLayoutConfig.js';
-import {
-  canEnterFinalPortal,
-  canStartZoneQuiz,
-  clearProgressStorage,
-  collectKnowledge,
-  completeFinalPuzzle,
-  completeZoneQuiz,
-  createInitialProgress,
-  hasZoneSerpihan,
-  loadProgressFromStorage,
-  PlayerProgressState,
-  saveProgressToStorage,
-} from './game/gameState';
-import { ThreeGameEngine } from './game/ThreeGameEngine.js';
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import { useEffect, useRef, useState } from 'react';
+import { Game, type HudSnapshot } from './core/Game';
+import { createInitialGameState, type DifficultyId } from './core/GameState';
+import { SaveManager } from './systems/SaveManager';
+import { DigitalMuseumUI } from './ui/DigitalMuseumUI';
+import { ExpeditionSummaryModal } from './ui/ExpeditionSummaryModal';
+import { GameHUD } from './ui/GameHUD';
+import { InspectionModal } from './ui/InspectionModal';
+import { InventoryUI } from './ui/InventoryUI';
+import { JournalUI } from './ui/JournalUI';
+import { LevelTransition } from './ui/LevelTransition';
+import { LoadingScreen } from './ui/LoadingScreen';
+import { MainMenu } from './ui/MainMenu';
+import { MapUI } from './ui/MapUI';
+import { PauseMenu } from './ui/PauseMenu';
+import { PuzzleModal } from './ui/PuzzleModal';
+import { ResearchUI } from './ui/ResearchUI';
 
-type ScreenMode =
-  | 'title'
-  | 'intro'
-  | 'playing'
-  | 'dialog'
-  | 'quiz'
-  | 'journal'
-  | 'final_puzzle'
-  | 'paused'
-  | 'ending';
+type ActiveOverlayModal = 'none' | 'inventory' | 'journal' | 'map' | 'research';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<ThreeGameEngine | null>(null);
+  const gameRef = useRef<Game | null>(null);
 
-  const [savedExists, setSavedExists] = useState<boolean>(() => loadProgressFromStorage() !== null);
-  const [progress, setProgress] = useState<PlayerProgressState>(() => {
-    return loadProgressFromStorage() ?? createInitialProgress();
+  const [ready, setReady] = useState(false);
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    phase: 'title',
+    state: createInitialGameState('explorer', 1),
+    activePrompt: null,
+    inspectedObject: null,
+    activePuzzleId: null,
+    compassDegrees: 0,
+    cardinalLabel: 'U',
+    objectiveText: '',
+    toastMessage: null,
+    fps: 60,
+    isPointerLocked: false,
+    transitionInfo: null,
+  }));
+
+  const [activeModal, setActiveModal] = useState<ActiveOverlayModal>('none');
+  const [museumOpen, setMuseumOpen] = useState(false);
+  const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
+  const [savedMeta, setSavedMeta] = useState(() => SaveManager.load());
+
+  const modalHandlerRef = useRef((modal: ActiveOverlayModal) => {
+    setActiveModal((prev) => (prev === modal ? 'none' : modal));
   });
 
-  const [screen, setScreen] = useState<ScreenMode>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('autostart') === '1' ? 'playing' : 'title';
-  });
-
-  const [currentZoneId, setCurrentZoneId] = useState<string>('zona_1');
-  const [nearestTarget, setNearestTarget] = useState<NearestTarget | null>(null);
-  const [barrierNotice, setBarrierNotice] = useState<string | null>(null);
-  const [activeDialog, setActiveDialog] = useState<DialogData | null>(null);
-  const [activeQuizZoneId, setActiveQuizZoneId] = useState<string | null>(null);
-
-  const progressRef = useRef(progress);
-  progressRef.current = progress;
-  const screenRef = useRef(screen);
-  screenRef.current = screen;
-
-  const updateProgress = useCallback(
-    (updater: (prev: PlayerProgressState) => PlayerProgressState, teleport = false) => {
-      setProgress((prev) => {
-        const next = updater(prev);
-        progressRef.current = next;
-        saveProgressToStorage(next);
-        engineRef.current?.syncProgress(next, teleport);
-        setSavedExists(true);
-        return next;
-      });
-    },
-    [],
-  );
-
-  // Sinkronkan body.dataset.state & mode mesin 3D
-  useEffect(() => {
-    const bodyState =
-      screen === 'title'
-        ? 'title'
-        : screen === 'paused'
-          ? 'paused'
-          : screen === 'ending'
-            ? 'gameover'
-            : 'playing';
-    document.body.dataset.state = bodyState;
-    document.body.dataset.screen = screen;
-
-    if (engineRef.current) {
-      if (screen === 'title') engineRef.current.setMode('title');
-      else if (screen === 'playing') engineRef.current.setMode('playing');
-      else engineRef.current.setMode('modal');
-    }
-  }, [screen]);
-
-  // Penanganan interaksi objek pengetahuan, NPC penjaga, dan portal akhir
-  const handleInteract = useCallback(
-    (target: NearestTarget) => {
-      const currentProg = progressRef.current;
-
-      if (target.type === 'knowledge') {
-        const cards = KNOWLEDGE_CARDS as Record<
-          string,
-          { id: string; zoneId: string; title: string; summary: string }
-        >;
-        const card = cards[target.id];
-        if (!card) return;
-        const already = currentProg.discoveredKnowledge.includes(target.id);
-        if (!already) {
-          updateProgress((prev) => collectKnowledge(prev, target.id));
-        }
-        const zoneName = ZONES.find((z) => z.id === card.zoneId)?.name ?? '';
-        setActiveDialog({
-          kind: 'fact',
-          title: card.title,
-          subtitle: `Kartu Fakta · ${zoneName}`,
-          body: card.summary,
-          badge: already ? 'Sudah Tercatat di Jurnal' : 'Baru Tercatat di Jurnal [J]',
-        });
-        setScreen('dialog');
-        return;
-      }
-
-      if (target.type === 'npc') {
-        const dialogs = GUARDIAN_DIALOGS as Record<
-          string,
-          { npcName: string; incompleteText: string; readyText: string }
-        >;
-        const npcDialog = dialogs[target.zoneId];
-        const zoneObj = ZONES.find((z) => z.id === target.zoneId);
-        if (!npcDialog || !zoneObj) return;
-
-        if (hasZoneSerpihan(currentProg, target.zoneId)) {
-          setActiveDialog({
-            kind: 'npc',
-            title: npcDialog.npcName,
-            subtitle: zoneObj.name,
-            body: `Kamu telah memperoleh ${zoneObj.serpihanName}. Teruslah melangkah ke bagian taman berikutnya!`,
-            badge: 'Serpihan Zona Ini Sudah Terkumpul',
-          });
-          setScreen('dialog');
-          return;
-        }
-
-        if (!canStartZoneQuiz(currentProg, target.zoneId)) {
-          setActiveDialog({
-            kind: 'npc',
-            title: npcDialog.npcName,
-            subtitle: zoneObj.name,
-            body: npcDialog.incompleteText,
-          });
-          setScreen('dialog');
-          return;
-        }
-
-        setActiveDialog({
-          kind: 'npc',
-          title: npcDialog.npcName,
-          subtitle: zoneObj.name,
-          body: npcDialog.readyText,
-          ctaLabel: 'Mulai Kuis (4 Soal)',
-          onCta: () => {
-            setActiveDialog(null);
-            setActiveQuizZoneId(target.zoneId);
-            setScreen('quiz');
-          },
-        });
-        setScreen('dialog');
-        return;
-      }
-
-      if (target.type === 'portal') {
-        if (!canEnterFinalPortal(currentProg)) {
-          const count = currentProg.serpihanCollected.length;
-          setActiveDialog({
-            kind: 'portal',
-            title: 'Portal Cahaya Gua Akhir Belum Aktif',
-            subtitle: 'Lapisan Dunia Kedua · Leang Pettakere',
-            body: `Portal cahaya ini hanya dapat dibangkitkan setelah seluruh 4 Serpihan Pesan terkumpul (saat ini ${count} / 4). Selesaikan kuis di tiap zona terlebih dahulu.`,
-          });
-          setScreen('dialog');
-          return;
-        }
-
-        setActiveDialog({
-          kind: 'portal',
-          title: 'Portal Cahaya Terbuka',
-          subtitle: 'Ruang Dalam Leang Pettakere',
-          body: 'Keempat Serpihan Pesan bersinar selaras dengan bayangan leluhur di dinding gua. Masuklah ke teka-teki penyusunan pesan akhir.',
-          ctaLabel: 'Susun Pesan Kuno',
-          onCta: () => {
-            setActiveDialog(null);
-            setScreen('final_puzzle');
-          },
-        });
-        setScreen('dialog');
-      }
-    },
-    [updateProgress],
-  );
-
-  const handleInteractRef = useRef(handleInteract);
-  handleInteractRef.current = handleInteract;
-
-  // Inisialisasi Three.js engine tepat sekali saat mount
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
-    const engine = new ThreeGameEngine(mount, {
-      onNearestChange: (target: NearestTarget | null) => setNearestTarget(target),
-      onZoneChange: (zone: (typeof ZONES)[number]) => setCurrentZoneId(zone.id),
-      onBarrierBump: (lockedZoneNum: number) => {
-        setBarrierNotice(
-          `Penghalang menuju Zona ${lockedZoneNum} masih tertutup. Selesaikan misi Zona ${lockedZoneNum - 1} terlebih dahulu.`,
-        );
-        window.setTimeout(() => setBarrierNotice(null), 2600);
-      },
-      onInteract: (target: NearestTarget) => handleInteractRef.current(target),
-      onPositionSave: (pos: { x: number; y: number; z: number }) => {
-        setProgress((prev) => {
-          const next = { ...prev, playerPos: pos };
-          progressRef.current = next;
-          saveProgressToStorage(next);
-          return next;
-        });
-      },
-    });
+    const initialSaved = SaveManager.load();
+    setSavedMeta(initialSaved);
 
-    engineRef.current = engine;
-    engine.syncProgress(progressRef.current, true);
-    engine.setMode(screenRef.current === 'title' ? 'title' : screenRef.current === 'playing' ? 'playing' : 'modal');
+    const game = new Game(
+      mount,
+      (snapshot) => setHud(snapshot),
+      (modal) => modalHandlerRef.current(modal),
+      initialSaved?.state ?? null,
+    );
+    gameRef.current = game;
+    setReady(true);
+
+    // Support ?autostart=1[&level=0|1|2|3][&difficulty=explorer|hard|nightmare|hardcore]
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      const levelParam = Number(params.get('level') ?? '1');
+      const levelId = [0, 1, 2, 3].includes(levelParam) ? levelParam : 1;
+      const diffParam = params.get('difficulty') as DifficultyId | null;
+      const validDiffs: DifficultyId[] = ['explorer', 'hard', 'nightmare', 'hardcore'];
+      const diff = diffParam && validDiffs.includes(diffParam) ? diffParam : game.state.currentDifficulty;
+      game.startNewGame(diff, levelId);
+    }
 
     return () => {
-      engine.dispose();
-      engineRef.current = null;
+      game.dispose();
+      gameRef.current = null;
     };
   }, []);
 
-  // Pintasan keyboard global: Enter/Space di Menu Utama, J untuk Jurnal, Esc untuk Jeda
-  const handleStartNew = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    clearProgressStorage();
-    const fresh = createInitialProgress();
-    progressRef.current = fresh;
-    setProgress(fresh);
-    setSavedExists(false);
-    setCurrentZoneId('zona_1');
-    setNearestTarget(null);
-    engineRef.current?.syncProgress(fresh, true);
-    setScreen('intro');
-  }, []);
-
-  const handleContinue = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    const saved = loadProgressFromStorage();
-    if (saved) {
-      progressRef.current = saved;
-      setProgress(saved);
-      engineRef.current?.syncProgress(saved, true);
-    }
-    setScreen('playing');
-  }, []);
-
+  // Pause simulation input while an auxiliary modal is open
   useEffect(() => {
+    gameRef.current?.setModalOpen(activeModal !== 'none' || museumOpen);
+  }, [activeModal, museumOpen]);
+
+  // Keyboard shortcuts for active overlays, museum gallery, and inspection confirmation
+  useEffect(() => {
+    if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const cur = screenRef.current;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isFormField =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
 
-      if (cur === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
-        // Jangan ganggu jika sedang membaca dialog Cara Bermain
-        if (!document.querySelector('[role="dialog"]')) {
+      if (museumOpen) {
+        if (e.key === 'Escape') {
           e.preventDefault();
-          handleStartNew();
+          setMuseumOpen(false);
         }
         return;
       }
 
-      if (e.code === 'KeyJ' && !e.repeat) {
-        if (cur === 'playing') {
+      if (hud.phase === 'playing' && activeModal !== 'none') {
+        if (isFormField && e.key !== 'Escape') return;
+        const closeByToggle =
+          (activeModal === 'journal' && e.code === 'KeyJ') ||
+          (activeModal === 'inventory' && e.code === 'KeyI') ||
+          (activeModal === 'map' && e.code === 'KeyM') ||
+          (activeModal === 'research' && e.code === 'KeyN');
+        if (e.key === 'Escape' || closeByToggle) {
           e.preventDefault();
-          setScreen('journal');
-        } else if (cur === 'journal') {
-          e.preventDefault();
-          setScreen('playing');
+          setActiveModal('none');
         }
         return;
       }
 
-      if (e.code === 'Escape' && !e.repeat) {
-        if (cur === 'playing') {
-          e.preventDefault();
-          setScreen('paused');
-        } else if (cur === 'paused') {
-          e.preventDefault();
-          setScreen('playing');
-        } else if (cur === 'journal' || cur === 'dialog' || cur === 'quiz' || cur === 'final_puzzle') {
-          e.preventDefault();
-          setActiveDialog(null);
-          setActiveQuizZoneId(null);
-          setScreen('playing');
-        }
+      if (hud.phase === 'inspecting' && !isFormField && !e.repeat && e.code === 'KeyE') {
+        e.preventDefault();
+        gameRef.current?.confirmInspectedAction();
       }
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleStartNew]);
+  }, [ready, museumOpen, activeModal, hud.phase]);
 
-  const quizzes = ZONE_QUIZZES as Record<
-    string,
-    { title: string; questions: { question: string; options: string[]; correctIndex: number }[] }
-  >;
-  const activeQuizData = activeQuizZoneId ? quizzes[activeQuizZoneId] : null;
+  // Refresh saved checkpoint info whenever returning to title
+  useEffect(() => {
+    if (hud.phase === 'title') {
+      setSavedMeta(SaveManager.load());
+      setActiveModal('none');
+      setPauseSettingsOpen(false);
+    }
+  }, [hud.phase]);
+
+  const game = gameRef.current;
 
   return (
-    <div className="relative w-full h-full overflow-hidden">
-      {/* Kontainer WebGL terisolasi agar update HUD tidak merender ulang canvas */}
-      <div ref={canvasMountRef} className="fixed inset-0 z-0" />
+    <div className="relative w-screen h-screen overflow-hidden bg-[#12110e]">
+      {/* Isolated WebGL Mount Container */}
+      <div
+        ref={canvasMountRef}
+        data-testid="webgl-viewport"
+        className="absolute inset-0 w-full h-full"
+      />
 
-      {screen === 'title' && (
-        <TitleOverlay
-          hasSave={savedExists}
-          onStartNew={handleStartNew}
-          onContinue={handleContinue}
+      {!ready && <LoadingScreen />}
+
+      {ready && hud.phase === 'title' && game && (
+        <MainMenu
+          suspended={museumOpen}
+          hasSave={savedMeta !== null}
+          savedLevel={savedMeta?.state.currentLevel ?? 1}
+          currentDifficulty={hud.state.currentDifficulty}
+          unlockedLevel={hud.state.highestUnlockedLevel}
+          unlockedAchievements={hud.state.unlockedAchievements}
+          unlockedMuseumIds={hud.state.unlockedMuseumIds}
+          replayVariants={hud.state.replayVariants}
+          levelClearStats={hud.state.levelClearStats}
+          archaeologistChallengeCompleted={hud.state.archaeologistChallengeCompleted}
+          graphicsSettings={hud.state.graphicsSettings}
+          audioSettings={hud.state.audioSettings}
+          cameraMode={hud.state.cameraMode}
+          onStartNewGame={(diff, levelId, options) => game.startNewGame(diff, levelId, options)}
+          onContinueGame={() => game.continueGame()}
+          onOpenMuseum={() => setMuseumOpen(true)}
+          onSelectDifficulty={(diff) => game.setDifficulty(diff)}
+          onUpdateGraphics={(g) => game.updateGraphicsSettings(g)}
+          onUpdateAudio={(a) => game.updateAudioSettings(a)}
+          onChangeCameraMode={(m) => game.setCameraPerspective(m)}
         />
       )}
 
-      {screen === 'intro' && (
-        <IntroOverlay
-          onFinish={() => {
-            saveProgressToStorage(progressRef.current);
-            setSavedExists(true);
-            setScreen('playing');
+      {ready && hud.phase === 'playing' && game && (
+        <GameHUD
+          hud={hud}
+          onOpenResearch={() => setActiveModal((m) => (m === 'research' ? 'none' : 'research'))}
+          onOpenInventory={() => setActiveModal((m) => (m === 'inventory' ? 'none' : 'inventory'))}
+          onOpenJournal={() => setActiveModal((m) => (m === 'journal' ? 'none' : 'journal'))}
+          onOpenMap={() => setActiveModal((m) => (m === 'map' ? 'none' : 'map'))}
+          onUseHint={() => game.useHint(0)}
+          onToggleCamera={() => game.toggleCameraPerspective()}
+          onToggleTopDown={() => game.toggleTopDownView()}
+          onToggleFlashlight={() => game.toggleFlashlight()}
+          onRechargeFlashlight={() => game.useBatteryCell()}
+          onPause={() => game.pause()}
+          onInteractClick={() => game.triggerInteraction()}
+        />
+      )}
+
+      {ready && hud.phase === 'inspecting' && hud.inspectedObject && game && (
+        <InspectionModal
+          item={hud.inspectedObject}
+          onConfirm={() => game.confirmInspectedAction()}
+          onClose={() => game.closeInspection(true)}
+        />
+      )}
+
+      {ready && hud.phase === 'puzzle' && hud.activePuzzleId && game && (
+        <PuzzleModal
+          puzzleId={hud.activePuzzleId}
+          state={hud.state}
+          onUseHint={(stageIdx) => game.useHint(stageIdx)}
+          onRecordMistake={() => game.recordPuzzleMistake()}
+          onComplete={(puzzleId, mistakesInRun) => game.completePuzzle(puzzleId, mistakesInRun)}
+          onClose={() => game.closePuzzle(true)}
+        />
+      )}
+
+      {ready && hud.phase === 'paused' && game && (
+        <PauseMenu
+          showSettings={pauseSettingsOpen}
+          onToggleSettings={setPauseSettingsOpen}
+          graphicsSettings={hud.state.graphicsSettings}
+          audioSettings={hud.state.audioSettings}
+          cameraMode={hud.state.cameraMode === 'thirdPerson' ? 'thirdPerson' : 'firstPerson'}
+          onUpdateGraphics={(g) => game.updateGraphicsSettings(g)}
+          onUpdateAudio={(a) => game.updateAudioSettings(a)}
+          onChangeCameraMode={(m) => game.setCameraPerspective(m)}
+          onResume={() => {
+            setPauseSettingsOpen(false);
+            game.resume();
           }}
-        />
-      )}
-
-      {screen !== 'title' && screen !== 'intro' && screen !== 'ending' && (
-        <GameHud
-          progress={progress}
-          currentZoneId={currentZoneId}
-          nearestTarget={screen === 'playing' ? nearestTarget : null}
-          barrierNotice={barrierNotice}
-          onInteractClick={() => {
-            if (nearestTarget) handleInteract(nearestTarget);
-          }}
-          onOpenJournal={() => setScreen('journal')}
-          onPause={() => setScreen('paused')}
-        />
-      )}
-
-      {screen === 'dialog' && activeDialog && (
-        <DialogModal
-          dialog={activeDialog}
-          onClose={() => {
-            setActiveDialog(null);
-            setScreen('playing');
-          }}
-        />
-      )}
-
-      {screen === 'quiz' && activeQuizData && activeQuizZoneId && (
-        <QuizModal
-          title={activeQuizData.title}
-          questions={activeQuizData.questions}
-          onComplete={(score) => {
-            updateProgress((prev) => completeZoneQuiz(prev, activeQuizZoneId, score).nextState);
-          }}
-          onClose={() => {
-            setActiveQuizZoneId(null);
-            setScreen('playing');
-          }}
-        />
-      )}
-
-      {screen === 'journal' && (
-        <JournalModal
-          progress={progress}
-          onClose={() => setScreen('playing')}
-        />
-      )}
-
-      {screen === 'final_puzzle' && (
-        <QuizModal
-          title={FINAL_PUZZLE.title}
-          intro={FINAL_PUZZLE.intro}
-          questions={FINAL_PUZZLE.questions}
-          isFinalPuzzle
-          onComplete={(score) => {
-            updateProgress((prev) => completeFinalPuzzle(prev, score));
-            setScreen('ending');
-          }}
-          onClose={() => setScreen('playing')}
-        />
-      )}
-
-      {screen === 'paused' && (
-        <PauseModal
-          onResume={() => setScreen('playing')}
           onRestart={() => {
-            clearProgressStorage();
-            const fresh = createInitialProgress();
-            progressRef.current = fresh;
-            setProgress(fresh);
-            setSavedExists(false);
-            setCurrentZoneId('zona_1');
-            engineRef.current?.syncProgress(fresh, true);
-            setScreen('playing');
+            setPauseSettingsOpen(false);
+            game.restartLevel();
           }}
-          onBackToMenu={() => setScreen('title')}
+          onReturnTitle={() => {
+            setPauseSettingsOpen(false);
+            game.returnToTitle();
+          }}
         />
       )}
 
-      {screen === 'ending' && (
-        <EndingModal
-          progress={progress}
-          onPlayAgain={handleStartNew}
-          onBackToMenu={() => setScreen('title')}
+      {ready && hud.phase === 'transition' && hud.transitionInfo && game && (
+        <LevelTransition
+          title={hud.transitionInfo.title}
+          subtitle={hud.transitionInfo.subtitle}
+          score={hud.state.score}
+          researchCount={hud.state.collectedResearchItems.length}
+          onContinue={() => game.completeLevelTransition()}
+        />
+      )}
+
+      {ready && hud.phase === 'gameover' && game && !museumOpen && (
+        <ExpeditionSummaryModal
+          state={hud.state}
+          onOpenMuseum={() => setMuseumOpen(true)}
+          onReplayVaried={() => game.replayLevel(hud.state.currentLevel)}
+          onContinueExploring={() => game.continueExploringAfterVictory()}
+          onReturnTitle={() => game.returnToTitle()}
+        />
+      )}
+
+      {/* Auxiliary Modals during Gameplay */}
+      {ready && hud.phase === 'playing' && activeModal === 'journal' && (
+        <JournalUI state={hud.state} onClose={() => setActiveModal('none')} />
+      )}
+      {ready && hud.phase === 'playing' && activeModal === 'inventory' && (
+        <InventoryUI state={hud.state} onClose={() => setActiveModal('none')} />
+      )}
+      {ready && hud.phase === 'playing' && activeModal === 'map' && (
+        <MapUI state={hud.state} onClose={() => setActiveModal('none')} />
+      )}
+      {ready && hud.phase === 'playing' && activeModal === 'research' && game && (
+        <ResearchUI
+          state={hud.state}
+          onAnalyzeSample={(sampleId, chosenIdx) => game.analyzeSample(sampleId, chosenIdx)}
+          onAnalyzeArtifact={(artifactId, matIdx, eraIdx, cls) =>
+            game.analyzeArtifact(artifactId, matIdx, eraIdx, cls)
+          }
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {/* Digital Museum Curatorial Gallery (accessible from MainMenu or Endgame Summary) */}
+      {ready && museumOpen && (
+        <DigitalMuseumUI
+          unlockedMuseumIds={hud.state.unlockedMuseumIds}
+          discoveredHiddenRoutes={hud.state.discoveredHiddenRoutes}
+          onClose={() => setMuseumOpen(false)}
         />
       )}
     </div>

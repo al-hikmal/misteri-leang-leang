@@ -1,6 +1,6 @@
 {
-  "name": "Misteri Leang-Leang: The Lost Message of Ancient Civilization",
-  "description": "Game edukasi 3D berbasis Three.js yang berlatar di Taman Arkeologi Leang-Leang, Maros, Sulawesi Selatan.",
+  "name": "Misteri Leang-Leang",
+  "description": "3D Archaeological Adventure & Exploration Game inspired by Taman Prasejarah Leang-Leang, Maros, South Sulawesi.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
