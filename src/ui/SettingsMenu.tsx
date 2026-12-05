@@ -4,6 +4,7 @@ import type {
   GraphicsPreset,
   GraphicsSettings,
   ShadowQualityTier,
+  DeviceMode,
 } from '../core/GameState';
 import {
   AA_OPTIONS,
@@ -18,9 +19,11 @@ interface SettingsMenuProps {
   graphicsSettings: GraphicsSettings;
   audioSettings: AudioSettings;
   cameraMode: 'firstPerson' | 'thirdPerson';
+  deviceMode: DeviceMode;
   onUpdateGraphics: (g: GraphicsSettings) => void;
   onUpdateAudio: (a: AudioSettings) => void;
   onChangeCameraMode: (m: 'firstPerson' | 'thirdPerson') => void;
+  onChangeDeviceMode: (mode: DeviceMode) => void;
   onClose: () => void;
 }
 
@@ -28,9 +31,11 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
   graphicsSettings,
   audioSettings,
   cameraMode,
+  deviceMode,
   onUpdateGraphics,
   onUpdateAudio,
   onChangeCameraMode,
+  onChangeDeviceMode,
   onClose,
 }) => {
   const updateG = <K extends keyof GraphicsSettings>(key: K, value: GraphicsSettings[K]) => {
@@ -46,7 +51,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
       <div className="w-full max-w-3xl bg-[#191611] border border-[#c89b4b]/45 rounded-lg p-6 max-h-[88vh] flex flex-col gap-5">
         <div className="flex items-center justify-between border-b border-[#8e7446]/30 pb-3">
           <div>
-            <h2 className="font-display text-xl text-[#f3ece0]">Pengaturan Grafis, Kamera & Audio</h2>
+            <h2 className="font-display text-xl text-[#f3ece0]">Pengaturan Perangkat, Grafis & Audio</h2>
             <p className="text-xs text-[#b5aa94]">
               Resolusi internal menyesuaikan viewport browser dan kemampuan perangkat Anda.
             </p>
@@ -204,6 +209,33 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
 
           {/* Camera & Audio Section */}
           <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2.5">
+              <h3 className="text-xs font-semibold tracking-wider text-[#d6b16a]">PERANGKAT & KONTROL</h3>
+              <p className="text-xs text-[#b5aa94]">Pilih perangkat untuk menampilkan kontrol yang sesuai. Mode otomatis mendeteksi layar sentuh.</p>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  ['auto', 'Otomatis'],
+                  ['computer', 'Komputer'],
+                  ['mobile', 'HP / Tablet'],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onChangeDeviceMode(mode)}
+                    aria-pressed={deviceMode === mode}
+                    className={`py-2 px-2 text-xs rounded border cursor-pointer ${
+                      deviceMode === mode
+                        ? 'bg-[#c89b4b] text-[#17130d] border-[#e3b967] font-semibold'
+                        : 'bg-[#221e17] text-[#d6cbb6] border-[#8e7446]/30'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-[#8f846f]">Komputer tetap menggunakan WASD dan mouse.</span>
+            </div>
+
             <div className="flex flex-col gap-2.5">
               <h3 className="text-xs font-semibold tracking-wider text-[#d6b16a]">PERSPEKTIF KAMERA</h3>
               <div className="grid grid-cols-2 gap-2">

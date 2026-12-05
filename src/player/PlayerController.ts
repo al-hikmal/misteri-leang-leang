@@ -24,6 +24,8 @@ export class PlayerController {
   public yaw = 0;
   public pitch = -0.03;
   public readonly movement = new MovementSystem();
+  private touchMoveX = 0;
+  private touchMoveZ = 0;
 
   public readonly avatar: ReturnType<typeof createArchaeologistAvatar>;
   private keys = new Set<string>();
@@ -107,6 +109,25 @@ export class PlayerController {
   public clearInputs(): void {
     this.keys.clear();
     this.draggingLook = false;
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+  }
+
+  public setTouchMovement(x: number, forward: number): void {
+    if (!this.inputActive) {
+      this.touchMoveX = 0;
+      this.touchMoveZ = 0;
+      return;
+    }
+    this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.touchMoveZ = THREE.MathUtils.clamp(forward, -1, 1);
+  }
+
+  public applyTouchLook(deltaX: number, deltaY: number): void {
+    if (!this.inputActive) return;
+    const sensitivity = 0.004;
+    this.yaw -= deltaX * sensitivity;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - deltaY * sensitivity, -1.15, 1.05);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -199,6 +220,8 @@ export class PlayerController {
       left: this.keys.has('KeyA'),
       right: this.keys.has('KeyD'),
       sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      analogX: this.touchMoveX,
+      analogZ: this.touchMoveZ,
     };
 
     const result = this.movement.update(dt, this.position, this.yaw, input, sprintAllowed, world);

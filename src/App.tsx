@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Game, type HudSnapshot } from './core/Game';
-import { createInitialGameState, type DifficultyId } from './core/GameState';
+import { createInitialGameState, type DeviceMode, type DifficultyId } from './core/GameState';
 import { SaveManager } from './systems/SaveManager';
 import { DigitalMuseumUI } from './ui/DigitalMuseumUI';
 import { ExpeditionSummaryModal } from './ui/ExpeditionSummaryModal';
@@ -27,6 +27,9 @@ export default function App() {
   const gameRef = useRef<Game | null>(null);
 
   const [ready, setReady] = useState(false);
+  const [hasCoarsePointer, setHasCoarsePointer] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches,
+  );
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     phase: 'title',
     state: createInitialGameState('explorer', 1),
@@ -83,6 +86,17 @@ export default function App() {
       gameRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia('(pointer: coarse)');
+    const sync = () => setHasCoarsePointer(query.matches || navigator.maxTouchPoints > 0);
+    sync();
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, []);
+
+  const touchControlsEnabled =
+    hud.state.deviceMode === 'mobile' || (hud.state.deviceMode === 'auto' && hasCoarsePointer);
 
   // Pause simulation input while an auxiliary modal is open
   useEffect(() => {
@@ -168,12 +182,14 @@ export default function App() {
           graphicsSettings={hud.state.graphicsSettings}
           audioSettings={hud.state.audioSettings}
           cameraMode={hud.state.cameraMode}
+          deviceMode={hud.state.deviceMode}
           onStartNewGame={(diff, levelId, options) => game.startNewGame(diff, levelId, options)}
           onContinueGame={() => game.continueGame()}
           onOpenMuseum={() => setMuseumOpen(true)}
           onSelectDifficulty={(diff) => game.setDifficulty(diff)}
           onUpdateGraphics={(g) => game.updateGraphicsSettings(g)}
           onUpdateAudio={(a) => game.updateAudioSettings(a)}
+          onUpdateDeviceMode={(mode: DeviceMode) => game.updateDeviceMode(mode)}
           onChangeCameraMode={(m) => game.setCameraPerspective(m)}
         />
       )}
@@ -181,6 +197,7 @@ export default function App() {
       {ready && hud.phase === 'playing' && game && (
         <GameHUD
           hud={hud}
+          touchControlsEnabled={touchControlsEnabled}
           onOpenResearch={() => setActiveModal((m) => (m === 'research' ? 'none' : 'research'))}
           onOpenInventory={() => setActiveModal((m) => (m === 'inventory' ? 'none' : 'inventory'))}
           onOpenJournal={() => setActiveModal((m) => (m === 'journal' ? 'none' : 'journal'))}
@@ -192,6 +209,8 @@ export default function App() {
           onRechargeFlashlight={() => game.useBatteryCell()}
           onPause={() => game.pause()}
           onInteractClick={() => game.triggerInteraction()}
+          onTouchMove={(x, forward) => game.setTouchMovement(x, forward)}
+          onTouchLook={(dx, dy) => game.applyTouchLook(dx, dy)}
         />
       )}
 
@@ -221,8 +240,10 @@ export default function App() {
           graphicsSettings={hud.state.graphicsSettings}
           audioSettings={hud.state.audioSettings}
           cameraMode={hud.state.cameraMode === 'thirdPerson' ? 'thirdPerson' : 'firstPerson'}
+          deviceMode={hud.state.deviceMode}
           onUpdateGraphics={(g) => game.updateGraphicsSettings(g)}
           onUpdateAudio={(a) => game.updateAudioSettings(a)}
+          onUpdateDeviceMode={(mode: DeviceMode) => game.updateDeviceMode(mode)}
           onChangeCameraMode={(m) => game.setCameraPerspective(m)}
           onResume={() => {
             setPauseSettingsOpen(false);

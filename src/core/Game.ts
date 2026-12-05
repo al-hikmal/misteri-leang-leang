@@ -49,6 +49,7 @@ import {
   type GamePhase,
   type GameStateData,
   type GraphicsSettings,
+  type DeviceMode,
 } from './GameState';
 
 export interface HudSnapshot {
@@ -418,6 +419,20 @@ export class Game {
     this.audio.applySettings(next);
     SaveManager.save(this.state);
     this.emitHud();
+  }
+
+  public updateDeviceMode(mode: DeviceMode): void {
+    this.state.deviceMode = mode;
+    SaveManager.save(this.state);
+    this.emitHud();
+  }
+
+  public setTouchMovement(x: number, forward: number): void {
+    this.player.setTouchMovement(x, forward);
+  }
+
+  public applyTouchLook(deltaX: number, deltaY: number): void {
+    this.player.applyTouchLook(deltaX, deltaY);
   }
 
   public setCameraPerspective(mode: 'firstPerson' | 'thirdPerson'): void {

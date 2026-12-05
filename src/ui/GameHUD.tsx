@@ -1,9 +1,11 @@
 import React from 'react';
 import type { HudSnapshot } from '../core/Game';
 import { DIFFICULTY_CONFIGS, LEVEL_METADATA } from '../core/GameState';
+import { TouchControls } from './TouchControls';
 
 interface GameHUDProps {
   hud: HudSnapshot;
+  touchControlsEnabled: boolean;
   onOpenResearch: () => void;
   onOpenInventory: () => void;
   onOpenJournal: () => void;
@@ -15,10 +17,13 @@ interface GameHUDProps {
   onRechargeFlashlight: () => void;
   onPause: () => void;
   onInteractClick: () => void;
+  onTouchMove: (x: number, forward: number) => void;
+  onTouchLook: (deltaX: number, deltaY: number) => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
+  touchControlsEnabled,
   onOpenResearch,
   onOpenInventory,
   onOpenJournal,
@@ -30,6 +35,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onRechargeFlashlight,
   onPause,
   onInteractClick,
+  onTouchMove,
+  onTouchLook,
 }) => {
   const { state, activePrompt, compassDegrees, cardinalLabel, objectiveText, toastMessage } = hud;
   const levelMeta = LEVEL_METADATA.find((l) => l.id === state.currentLevel) ?? LEVEL_METADATA[1];
@@ -267,17 +274,27 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Perimeter: Subtle Context Clue */}
-      <div className="flex items-center justify-between text-xs text-[#e7decb]">
-        <span className="bg-[#161410]/85 border border-[#a88243]/25 px-3 py-1 rounded">
-          {hud.isPointerLocked
-            ? 'Mouse terkunci · Esc melepas kursor · E Interaksi · F Senter · N Riset · H Petunjuk'
-            : 'Klik 3D untuk pandangan · WASD Gerak · E Interaksi · F Senter · R Isi Daya · N Riset'}
-        </span>
-        <span className="font-mono-tabular hidden sm:inline bg-[#161410]/85 border border-[#a88243]/25 px-3 py-1 rounded">
-          Posisi ({Math.round(state.playerPosition.x)}, {Math.round(state.playerPosition.z)})
-        </span>
-      </div>
+      <TouchControls
+        enabled={touchControlsEnabled}
+        canInteract={activePrompt !== null}
+        onMove={onTouchMove}
+        onLook={onTouchLook}
+        onInteract={onInteractClick}
+      />
+
+      {/* Keep the desktop hint clear of the touch controls at the bottom corners. */}
+      {!touchControlsEnabled && (
+        <div className="flex items-center justify-between text-xs text-[#e7decb]">
+          <span className="bg-[#161410]/85 border border-[#a88243]/25 px-3 py-1 rounded">
+            {hud.isPointerLocked
+              ? 'Mouse terkunci · Esc melepas kursor · E Interaksi · F Senter · N Riset · H Petunjuk'
+              : 'Klik 3D untuk pandangan · WASD Gerak · E Interaksi · F Senter · R Isi Daya · N Riset'}
+          </span>
+          <span className="font-mono-tabular hidden sm:inline bg-[#161410]/85 border border-[#a88243]/25 px-3 py-1 rounded">
+            Posisi ({Math.round(state.playerPosition.x)}, {Math.round(state.playerPosition.z)})
+          </span>
+        </div>
+      )}
     </div>
   );
 };

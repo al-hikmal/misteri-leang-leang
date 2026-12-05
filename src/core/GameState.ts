@@ -12,6 +12,8 @@ export type DifficultyId = 'explorer' | 'hard' | 'nightmare' | 'hardcore';
 
 export type CameraMode = 'firstPerson' | 'thirdPerson' | 'inspection' | 'topDown';
 
+export type DeviceMode = 'auto' | 'computer' | 'mobile';
+
 export type GraphicsPreset = 'performance' | 'balanced' | 'quality' | 'ultra';
 
 export type ResolutionOption = '1280x720' | '1920x1080' | '2560x1440';
@@ -122,6 +124,7 @@ export interface GameStateData {
   highestUnlockedLevel: number;
   currentDifficulty: DifficultyId;
   cameraMode: CameraMode;
+  deviceMode: DeviceMode;
   collectedFragments: string[]; // 'JEJAK' | 'KEHIDUPAN' | 'KETERAMPILAN' | 'AMANAH'
   collectedResearchItems: string[];
   collectedSampleIds: string[];
@@ -469,6 +472,7 @@ export function createInitialGameState(
     highestUnlockedLevel: Math.max(1, levelId),
     currentDifficulty: difficulty,
     cameraMode: 'firstPerson',
+    deviceMode: 'auto',
     collectedFragments: levelId >= 3 ? ['JEJAK'] : [],
     collectedResearchItems: [],
     collectedSampleIds: [],

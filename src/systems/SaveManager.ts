@@ -24,6 +24,7 @@ export interface PersistentArchiveProfile {
   levelClearStats: Record<number, LevelClearRecord>;
   graphicsSettings: GameStateData['graphicsSettings'];
   audioSettings: GameStateData['audioSettings'];
+  deviceMode: GameStateData['deviceMode'];
 }
 
 export function extractPersistentArchiveProfile(state: GameStateData): PersistentArchiveProfile {
@@ -37,6 +38,7 @@ export function extractPersistentArchiveProfile(state: GameStateData): Persisten
     levelClearStats: { ...(state.levelClearStats ?? {}) },
     graphicsSettings: { ...state.graphicsSettings },
     audioSettings: { ...state.audioSettings },
+    deviceMode: state.deviceMode ?? 'auto',
   };
 }
 
@@ -64,6 +66,7 @@ export function applyPersistentArchiveProfile(
     levelClearStats: { ...profile.levelClearStats, ...target.levelClearStats },
     graphicsSettings: { ...profile.graphicsSettings },
     audioSettings: { ...profile.audioSettings },
+    deviceMode: profile.deviceMode ?? target.deviceMode ?? 'auto',
   };
 }
 

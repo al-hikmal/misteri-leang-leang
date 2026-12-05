@@ -7,6 +7,7 @@ import {
   type CameraMode,
   type DifficultyId,
   type GraphicsSettings,
+  type DeviceMode,
   type LevelClearRecord,
 } from '../core/GameState';
 import { BUILTIN_CONTENT_PACKS } from '../dlc/ContentRegistry';
@@ -29,6 +30,7 @@ interface MainMenuProps {
   graphicsSettings: GraphicsSettings;
   audioSettings: AudioSettings;
   cameraMode: CameraMode;
+  deviceMode: DeviceMode;
   onStartNewGame: (
     difficulty: DifficultyId,
     levelId: number,
@@ -39,6 +41,7 @@ interface MainMenuProps {
   onSelectDifficulty: (d: DifficultyId) => void;
   onUpdateGraphics: (g: GraphicsSettings) => void;
   onUpdateAudio: (a: AudioSettings) => void;
+  onUpdateDeviceMode: (mode: DeviceMode) => void;
   onChangeCameraMode: (m: 'firstPerson' | 'thirdPerson') => void;
 }
 
@@ -56,12 +59,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   graphicsSettings,
   audioSettings,
   cameraMode,
+  deviceMode,
   onStartNewGame,
   onContinueGame,
   onOpenMuseum,
   onSelectDifficulty,
   onUpdateGraphics,
   onUpdateAudio,
+  onUpdateDeviceMode,
   onChangeCameraMode,
 }) => {
   const [subPanel, setSubPanel] = useState<SubPanel>('none');
@@ -208,7 +213,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
       {/* Bottom Safe Margin: Flat Borderless Control Hint Line */}
       <div className="text-xs text-[#c7bca7]/90 tracking-wide">
-        WASD Gerak · Mouse Pandangan · Shift Lari · E Interaksi · F Senter · R Baterai · N Riset & Artefak · M Peta · Esc Jeda
+        {deviceMode === 'mobile'
+          ? 'Joystick Gerak · Geser Kamera · E Interaksi · F Senter · N Riset · M Peta'
+          : deviceMode === 'computer'
+            ? 'WASD Gerak · Mouse Pandangan · Shift Lari · E Interaksi · F Senter · N Riset · M Peta · Esc Jeda'
+            : 'Komputer: WASD + Mouse · HP/Tablet: Joystick + Geser Kamera · E Interaksi · F Senter · N Riset'}
       </div>
 
       {/* Sub-Panels Modal Layer */}
@@ -396,8 +405,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           graphicsSettings={graphicsSettings}
           audioSettings={audioSettings}
           cameraMode={cameraMode === 'thirdPerson' ? 'thirdPerson' : 'firstPerson'}
+          deviceMode={deviceMode}
           onUpdateGraphics={onUpdateGraphics}
           onUpdateAudio={onUpdateAudio}
+          onChangeDeviceMode={onUpdateDeviceMode}
           onChangeCameraMode={onChangeCameraMode}
           onClose={() => setSubPanel('none')}
         />

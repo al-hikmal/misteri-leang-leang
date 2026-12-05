@@ -7,6 +7,8 @@ export interface MovementInput {
   left: boolean;
   right: boolean;
   sprint: boolean;
+  analogX?: number;
+  analogZ?: number;
 }
 
 export class MovementSystem {
@@ -27,8 +29,8 @@ export class MovementSystem {
     sprintAllowed: boolean,
     world: CollisionWorld,
   ): { moved: boolean; stepped: boolean; speedRatio: number } {
-    const moveZ = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
-    const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const moveZ = (input.forward ? 1 : 0) - (input.backward ? 1 : 0) + (input.analogZ ?? 0);
+    const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0) + (input.analogX ?? 0);
 
     let moved = false;
     let speedRatio = 0;
@@ -37,6 +39,7 @@ export class MovementSystem {
       const len = Math.hypot(moveX, moveZ);
       const nx = moveX / len;
       const nz = moveZ / len;
+      const inputStrength = Math.min(1, len);
 
       const sinY = Math.sin(yaw);
       const cosY = Math.cos(yaw);
@@ -49,7 +52,7 @@ export class MovementSystem {
       const speed = isSprinting ? this.sprintSpeed : this.walkSpeed;
       speedRatio = isSprinting ? 1.0 : 0.62;
 
-      this.moveVec.set(worldX, 0, worldZ).multiplyScalar(speed * dt);
+      this.moveVec.set(worldX, 0, worldZ).multiplyScalar(speed * dt * inputStrength);
 
       const resolved = resolvePlayerCollision(
         position.x + this.moveVec.x,

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { AudioSettings, GraphicsSettings } from '../core/GameState';
+import type { AudioSettings, DeviceMode, GraphicsSettings } from '../core/GameState';
 import { SettingsMenu } from './SettingsMenu';
 
 interface PauseMenuProps {
@@ -8,8 +8,10 @@ interface PauseMenuProps {
   graphicsSettings: GraphicsSettings;
   audioSettings: AudioSettings;
   cameraMode: 'firstPerson' | 'thirdPerson';
+  deviceMode: DeviceMode;
   onUpdateGraphics: (g: GraphicsSettings) => void;
   onUpdateAudio: (a: AudioSettings) => void;
+  onUpdateDeviceMode: (mode: DeviceMode) => void;
   onChangeCameraMode: (m: 'firstPerson' | 'thirdPerson') => void;
   onResume: () => void;
   onRestart: () => void;
@@ -22,8 +24,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   graphicsSettings,
   audioSettings,
   cameraMode,
+  deviceMode,
   onUpdateGraphics,
   onUpdateAudio,
+  onUpdateDeviceMode,
   onChangeCameraMode,
   onResume,
   onRestart,
@@ -35,8 +39,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         graphicsSettings={graphicsSettings}
         audioSettings={audioSettings}
         cameraMode={cameraMode}
+        deviceMode={deviceMode}
         onUpdateGraphics={onUpdateGraphics}
         onUpdateAudio={onUpdateAudio}
+        onChangeDeviceMode={onUpdateDeviceMode}
         onChangeCameraMode={onChangeCameraMode}
         onClose={() => onToggleSettings(false)}
       />
@@ -63,7 +69,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
           onClick={() => onToggleSettings(true)}
           className="w-full py-2.5 px-4 bg-[#242018] hover:bg-[#312b20] text-[#f3ece0] border border-[#8e7446]/35 rounded text-sm cursor-pointer"
         >
-          Pengaturan Grafis & Audio
+          Pengaturan Perangkat, Grafis & Audio
         </button>
         <button
           type="button"
