@@ -4,6 +4,14 @@ import type { CameraMode } from '../core/GameState';
 const _desiredPos = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
+const _cameraRight = new THREE.Vector3();
+const _cameraUp = new THREE.Vector3(0, 1, 0);
+const _zeroOffset = new THREE.Vector3();
+const _rightOffset = new THREE.Vector3();
+const _leftOffset = new THREE.Vector3();
+const _upOffset = new THREE.Vector3();
+const _downOffset = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 
 export interface InspectionCameraTarget {
@@ -130,12 +138,25 @@ export class CameraManager {
       const fullLen = _rayDir.length();
       if (fullLen > 0.01) {
         _rayDir.divideScalar(fullLen);
-        _raycaster.set(_lookTarget, _rayDir);
-        _raycaster.near = 0.2;
+        _cameraRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
+        _rightOffset.copy(_cameraRight).multiplyScalar(0.2);
+        _leftOffset.copy(_cameraRight).multiplyScalar(-0.2);
+        _upOffset.copy(_cameraUp).multiplyScalar(0.2);
+        _downOffset.copy(_cameraUp).multiplyScalar(-0.2);
+        const rayOffsets = [
+          _zeroOffset,
+          _rightOffset,
+          _leftOffset,
+          _upOffset,
+          _downOffset,
+        ];
+        _raycaster.near = 0.05;
         _raycaster.far = fullLen;
-        const hits = _raycaster.intersectObjects(wallMeshes, true);
-        if (hits.length > 0) {
-          clampedDist = Math.max(1.1, hits[0].distance - 0.35);
+        for (const offset of rayOffsets) {
+          _rayOrigin.copy(_lookTarget).add(offset);
+          _raycaster.set(_rayOrigin, _rayDir);
+          const hit = _raycaster.intersectObjects(wallMeshes, true)[0];
+          if (hit) clampedDist = Math.min(clampedDist, Math.max(0.18, hit.distance - 0.28));
         }
       }
     }

@@ -12,6 +12,7 @@ import {
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
 import {
   computeLevel3GroundHeight,
+  registerCollisionMeshes,
   type AABBCollider,
   type CylinderCollider,
 } from '../player/Collision';
@@ -123,6 +124,7 @@ export function buildLevel03(ctx: LevelBuildContext): BuiltLevel {
     const tower = createKarstTower(mats, idx + 81, bh, br);
     tower.position.set(bx, computeLevel3GroundHeight(bx, bz) - 0.3, bz);
     root.add(tower);
+    obstacleMeshes.push(tower);
     cylinders.push({ id: `l3_buttress_${idx}`, x: bx, z: bz, radius: br * 0.72 });
   });
 
@@ -379,6 +381,7 @@ export function buildLevel03(ctx: LevelBuildContext): BuiltLevel {
   const gateX = -11.9;
   const gateZ = -1.5;
   const hiddenGate = createSecretPassageGate(mats);
+  hiddenGate.group.userData.dynamicCollisionBounds = true;
   hiddenGate.group.position.set(gateX, 0, gateZ);
   root.add(hiddenGate.group);
   obstacleMeshes.push(hiddenGate.group);
@@ -566,16 +569,20 @@ export function buildLevel03(ctx: LevelBuildContext): BuiltLevel {
     },
   });
 
+  root.updateMatrixWorld(true);
+  const meshObstacles = registerCollisionMeshes(obstacleMeshes);
+
   return {
     levelId: 3,
     root,
     collisionWorld: {
       aabbs,
       cylinders,
+      meshObstacles,
       bounds: { minX: -21.5, maxX: 12.4, minZ: -22.2, maxZ: 22.4 },
       getGroundHeight: computeLevel3GroundHeight,
     },
-    cameraObstacleMeshes: obstacleMeshes,
+    cameraObstacleMeshes: meshObstacles,
     caveZones: [
       { id: 'l3_west_hidden_chamber', x: -17.0, z: -1.5, innerRadius: 3.5, outerRadius: 6.2 },
     ],

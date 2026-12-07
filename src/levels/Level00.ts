@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createResearchMapProp, createStudyDesk } from '../engine/Environment';
 import type { GameStateData } from '../core/GameState';
 import { createInvisibleHitbox, disposeObjectTree, type BuiltLevel, type LevelBuildContext } from './LevelTypes';
+import { registerCollisionMeshes } from '../player/Collision';
 
 export function buildLevel00(ctx: LevelBuildContext): BuiltLevel {
   const root = new THREE.Group();
@@ -222,12 +223,16 @@ export function buildLevel00(ctx: LevelBuildContext): BuiltLevel {
   shelf.castShadow = true;
   root.add(shelf);
 
+  root.updateMatrixWorld(true);
+  const meshObstacles = registerCollisionMeshes(obstacleMeshes);
+  const cameraFurnitureMeshes = registerCollisionMeshes([desk, shelf]);
   const collisionWorld = {
     aabbs: [
       { id: 'desk', minX: -1.3, maxX: 1.3, minZ: -1.2, maxZ: 0.2 },
       { id: 'shelf', minX: -4.8, maxX: -3.9, minZ: -2.6, maxZ: 0.2 },
     ],
     cylinders: [],
+    meshObstacles,
     bounds: { minX: -4.4, maxX: 4.4, minZ: -4.3, maxZ: 4.3 },
     getGroundHeight: () => 0,
   };
@@ -236,7 +241,7 @@ export function buildLevel00(ctx: LevelBuildContext): BuiltLevel {
     levelId: 0,
     root,
     collisionWorld,
-    cameraObstacleMeshes: obstacleMeshes,
+    cameraObstacleMeshes: [...meshObstacles, ...cameraFurnitureMeshes],
     caveZones: [],
     titleFocusCenter: new THREE.Vector3(0, 0.9, -0.5),
     update: (_dt: number, _elapsed: number, _playerPos: THREE.Vector3, _state: GameStateData) => {},

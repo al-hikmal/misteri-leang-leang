@@ -37,14 +37,18 @@ export class KarstLandscape {
     const darkCliffMat = this.mats.karstDark;
     const foliageMat = this.mats.foliageA;
 
-    // Series of towering karst buttresses along X = 48..75, Z = -130..30
+    // Interlocking limestone towers form one continuous backdrop behind both
+    // cave sites. Their eastern bases overlap the cave backs while the
+    // entrances and Pettakere stair approach stay on the open western side.
     const buttressConfigs = [
-      { x: 50, z: -30, w: 18, d: 24, h: 42, rot: -0.15 },
-      { x: 54, z: -60, w: 22, d: 28, h: 56, rot: 0.1 },
-      { x: 52, z: -85, w: 20, d: 26, h: 52, rot: -0.05 }, // Host cliff for Leang Petta Kere
-      { x: 56, z: -115, w: 24, d: 30, h: 62, rot: 0.2 },
-      { x: 46, z: 0, w: 16, d: 20, h: 36, rot: -0.25 },
-      { x: 44, z: 25, w: 18, d: 22, h: 32, rot: 0.05 },
+      { x: 67, z: -24, w: 21, d: 24, h: 45, rot: -0.15 },
+      { x: 72, z: -46, w: 22, d: 24, h: 56, rot: 0.1 },
+      { x: 65, z: -68, w: 22, d: 24, h: 64, rot: 0.2 },
+      { x: 58, z: -90, w: 24, d: 26, h: 62, rot: -0.12 },
+      { x: 62, z: -112, w: 24, d: 26, h: 66, rot: 0.18 },
+      { x: 65, z: -134, w: 24, d: 26, h: 64, rot: -0.08 },
+      { x: 58, z: 6, w: 20, d: 24, h: 38, rot: -0.25 },
+      { x: 56, z: 30, w: 21, d: 24, h: 34, rot: 0.05 },
     ];
 
     for (let i = 0; i < buttressConfigs.length; i++) {

@@ -256,3 +256,4 @@ export class PlayerController {
     disposeObjectTree(this.avatar.root);
   }
 }
+

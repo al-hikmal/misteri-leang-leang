@@ -1,337 +1,318 @@
-/**
- * @file LeangPettaKere.ts
- * Phase 4 — Object F: Leang Petta Kere (High Cliffside Cave at ~15m Elevation)
- * Faithful 3D reconstruction matching archaeological photos:
- * - Positioned high up on the vertical limestone cliff face (~15 meters elevation)
- * - Cliffside staircase system hugging the rock wall with timber steps and safety railings
- * - Narrow cliffside viewing platform / terrace at the mouth of the cave
- * - Natural limestone rock niche / alcove with rough eroded limestone surfaces
- * - Ancient rock art: prehistoric hand stencils (cap tangan) and babirusa paintings
- * - Bounding colliders along the stairs and terrace so the player ascends realistically
- * - Official site informational signboard
- */
-
 import * as THREE from 'three';
-import type { EnvironmentMaterials } from '../../engine/Environment';
-import type { MaterialTextureSet } from '../../graphics/TextureManager';
-import { PETTA_KERE_STAIR_PATH, SITE_FACILITIES } from './SiteLayoutConfig';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AABBCollider } from '../../player/Collision';
+import { computeLevel1GroundHeight } from '../../player/Collision';
+import type { FacilityConfig } from './SiteLayoutConfig';
+import { getSiteGroundHeight } from './SiteTerrain';
 
+const CAVE_MODEL_URL = '/models/LeangPettakere.glb';
+const WALKABLE_NAME = /^(Anak_Tangga_|Lantai_Platform_|Lantai_Gua_Segmen_|Pelat_Lantai_Mulut_Gua$)/i;
+const ROCK_NAME = /^(Dinding_Gua|Langit_Langit|Lantai_Gua|Batu_|Tebing_|Pilar_Karst|Stalaktit)/i;
+const WALL_COLLIDER_NAMES = new Set([
+  'Dinding_Gua_Kanan_Utama',
+  'Dinding_Gua_Kiri',
+  'Dinding_Belakang_Gua',
+  'Langit_Langit_Gua',
+  'Pilar_Karst_Samping',
+]);
+
+export interface LeangPettaKereWaypoint {
+  id: string;
+  position: THREE.Vector3;
+}
+
+/** Loads the combined Leang Pettakere cave, iron stairs, platforms, and sign GLB. */
 export class LeangPettaKere {
-  public group: THREE.Group;
-  public obstacleMeshes: THREE.Object3D[] = [];
+  public readonly group = new THREE.Group();
+  public readonly obstacleMeshes: THREE.Object3D[] = [];
+  public readonly walkableMeshes: THREE.Mesh[] = [];
+  public readonly playerCollisionMeshes: THREE.Mesh[] = [];
+  public readonly interactiveObjects: THREE.Mesh[] = [];
+  public readonly navigationWaypoints: LeangPettaKereWaypoint[] = [];
+  public readonly caveApproachSpawn = {
+    position: new THREE.Vector3(),
+    lookAt: new THREE.Vector3(),
+  };
+  public readonly ready: Promise<void>;
+
+  private readonly modelRoot = new THREE.Group();
+  private disposed = false;
 
   constructor(
-    private mats: EnvironmentMaterials,
-    private textures: MaterialTextureSet,
+    config: FacilityConfig,
+    onModelReady: (
+      obstacles: THREE.Object3D[],
+      colliders: AABBCollider[],
+      playerCollisionMeshes: THREE.Mesh[],
+    ) => void,
   ) {
-    this.group = new THREE.Group();
-    this.group.name = 'LeangPettaKere_FacilityF';
-
-    const cfg = SITE_FACILITIES.leangPettaKere;
-    this.group.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
-    // The cave mouth faces the lower terrace; keeping this group unrotated also
-    // aligns its stair geometry with the shared walkable-height profile.
-    this.group.rotation.y = 0;
-
-    this.buildCliffCavernNiche();
-    this.buildPrehistoricRockArtPaintings();
-    this.buildCliffTerracePlatform();
-    this.buildAscendingCliffStairs();
-    this.buildSignboard();
+    this.group.name = 'LeangPettaKere_Combined_GLTF';
+    this.modelRoot.name = 'LeangPettaKere_AuthoredModelRoot';
+    this.group.position.set(
+      config.position[0],
+      getSiteGroundHeight(config.position[0], config.position[2]),
+      config.position[2],
+    );
+    this.group.rotation.set(config.rotation[0], config.rotation[1], config.rotation[2]);
+    this.group.scale.set(1, 1, 1);
+    this.modelRoot.scale.set(1, 1, 1);
+    this.group.add(this.modelRoot);
+    this.ready = this.loadAsset(onModelReady);
   }
 
-  /**
-   * Natural limestone cavern niche / alcove perched ~15m on the cliff wall
-   */
-  private buildCliffCavernNiche(): void {
-    const karstMat = this.mats.karstDark;
-
-    // Overhanging cliff brow above the cave mouth
-    const browGeo = new THREE.SphereGeometry(6.2, 16, 12, 0, Math.PI, 0, Math.PI / 2);
-    const brow = new THREE.Mesh(browGeo, karstMat);
-    brow.position.set(0, 1.2, -1.0);
-    brow.rotation.x = Math.PI / 2;
-    brow.scale.set(1.3, 1.2, 0.9);
-    brow.castShadow = true;
-    brow.receiveShadow = true;
-    this.group.add(brow);
-    this.obstacleMeshes.push(brow);
-
-    // Cavern rear wall & floor
-    const rearWall = new THREE.Mesh(
-      new THREE.BoxGeometry(8.5, 5.0, 0.8),
-      this.mats.karst,
-    );
-    rearWall.position.set(0, 2.5, -4.2);
-    this.group.add(rearWall);
-    this.obstacleMeshes.push(rearWall);
-
-    // Natural stone floor of the grotto
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(7.5, 0.6, 6.0),
-      this.mats.stonePedestal,
-    );
-    floor.position.set(0, -0.3, -2.0);
-    floor.receiveShadow = true;
-    this.group.add(floor);
-  }
-
-  /**
-   * World-famous prehistoric hand stencils and wild boar (babirusa) rock paintings
-   */
-  private buildPrehistoricRockArtPaintings(): void {
-    // 1. Hand stencils (cap tangan oker merah) on cave wall
-    const artPlaneGeo = new THREE.PlaneGeometry(3.6, 2.2);
-    const artMat = new THREE.MeshStandardMaterial({
-      map: this.textures.handStencilArt,
-      roughness: 0.9,
-      transparent: true,
-      opacity: 0.92,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const artMesh = new THREE.Mesh(artPlaneGeo, artMat);
-    artMesh.position.set(-0.8, 2.6, -3.75);
-    artMesh.receiveShadow = true;
-    this.group.add(artMesh);
-
-    // 2. Babirusa painting canvas representation
-    const babirusaCanvas = document.createElement('canvas');
-    babirusaCanvas.width = 512;
-    babirusaCanvas.height = 256;
-    const bctx = babirusaCanvas.getContext('2d')!;
-    bctx.fillStyle = 'rgba(0,0,0,0)';
-    bctx.fillRect(0, 0, 512, 256);
-
-    // Draw stylized red-ochre silhouette of the famous Leang-Leang babirusa
-    bctx.fillStyle = '#991b1b'; // Red ochre
-    bctx.beginPath();
-    // Body ellipse
-    bctx.ellipse(256, 128, 140, 70, -0.05, 0, Math.PI * 2);
-    bctx.fill();
-    // Head & snout
-    bctx.beginPath();
-    bctx.moveTo(380, 110);
-    bctx.lineTo(470, 130);
-    bctx.lineTo(440, 160);
-    bctx.lineTo(370, 150);
-    bctx.fill();
-    // Curved tusks
-    bctx.strokeStyle = '#7f1d1d';
-    bctx.lineWidth = 8;
-    bctx.beginPath();
-    bctx.arc(430, 115, 30, Math.PI * 0.8, Math.PI * 1.8);
-    bctx.stroke();
-    // Four legs
-    const legs = [170, 220, 310, 360];
-    for (const lx of legs) {
-      bctx.fillRect(lx, 180, 22, 60);
+  private async loadAsset(
+    onModelReady: (
+      obstacles: THREE.Object3D[],
+      colliders: AABBCollider[],
+      playerCollisionMeshes: THREE.Mesh[],
+    ) => void,
+  ): Promise<void> {
+    let model: THREE.Group;
+    try {
+      model = (await new GLTFLoader().loadAsync(CAVE_MODEL_URL)).scene;
+    } catch (error) {
+      console.error(`Gagal memuat aset gabungan Leang Petta Kere (${CAVE_MODEL_URL}).`, error);
+      return;
+    }
+    if (this.disposed) {
+      this.disposeSceneResources(model, true);
+      return;
     }
 
-    const babirusaTex = new THREE.CanvasTexture(babirusaCanvas);
-    const babirusaMat = new THREE.MeshStandardMaterial({
-      map: babirusaTex,
-      transparent: true,
-      opacity: 0.85,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const babirusaMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.4), babirusaMat);
-    babirusaMesh.position.set(1.4, 2.3, -3.75);
-    this.group.add(babirusaMesh);
-  }
+    model.name = 'LeangPettaKere_CaveStairsAndSign_GLTF';
+    this.modelRoot.add(model);
+    this.group.updateMatrixWorld(true);
+    this.snapStairBaseToTerrain(model);
+    this.group.updateMatrixWorld(true);
 
-  /**
-   * Narrow cliff terrace platform perched outside the cave mouth
-   */
-  private buildCliffTerracePlatform(): void {
-    const terraceGroup = new THREE.Group();
-    terraceGroup.position.set(0, 0, 1.2);
-
-    const steel = new THREE.MeshStandardMaterial({ color: 0x444d50, metalness: 0.68, roughness: 0.52 });
-
-    // Small metal landing at the cave mouth, matching the steel stair structure.
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.18, 2.6), steel);
-    deck.position.set(0, -0.09, 0);
-    deck.receiveShadow = true;
-    terraceGroup.add(deck);
-
-    // Supporting cantilever timber struts underneath hugging the cliff
-    for (let x = -2.4; x <= 2.4; x += 1.6) {
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.8, 8), steel);
-      strut.position.set(x, -1.2, 0.6);
-      strut.rotation.x = -0.55;
-      terraceGroup.add(strut);
-    }
-
-    // Safety perimeter railing on terrace (front and sides)
-    const railMat = steel;
-    const frontRail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.05, 0.06), railMat);
-    frontRail.position.set(0, 0.52, 1.25);
-    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 2.5), railMat);
-    leftRail.position.set(-3.1, 0.52, 0);
-    terraceGroup.add(frontRail, leftRail);
-    this.obstacleMeshes.push(frontRail, leftRail);
-
-    this.group.add(terraceGroup);
-  }
-
-  /**
-   * Steep cliffside staircase ascending ~15 meters from ground to cave platform
-   */
-  private buildAscendingCliffStairs(): void {
-    const stairGroup = new THREE.Group();
-    const steel = new THREE.MeshStandardMaterial({ color: 0x515b5d, metalness: 0.72, roughness: 0.48 });
-    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x30383a, metalness: 0.66, roughness: 0.56 });
-    const stairWidth = 2.3;
-    const railOffset = stairWidth / 2 + 0.10;
-    const site = SITE_FACILITIES.leangPettaKere.position;
-    const points = PETTA_KERE_STAIR_PATH.map(
-      ([x, y, z]) => new THREE.Vector3(x - site[0], y - site[1], z - site[2]),
-    );
-
-    const addTube = (a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material) => {
-      const curve = new THREE.CatmullRomCurve3([a, b]);
-      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, radius, 8, false), material);
+    const colliders: AABBCollider[] = [];
+    model.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const name = this.cleanName(mesh.name);
       mesh.castShadow = true;
-      stairGroup.add(mesh);
-    };
+      mesh.receiveShadow = true;
+      mesh.userData.disposeMaterial = true;
+      this.setPbrColorSpace(mesh.material);
+      if (ROCK_NAME.test(name)) this.setRockRoughness(mesh.material);
 
-    for (let segment = 0; segment < points.length - 1; segment++) {
-      const start = points[segment];
-      const end = points[segment + 1];
-      const dx = end.x - start.x;
-      const dz = end.z - start.z;
-      const horizontalLength = Math.hypot(dx, dz);
-      if (horizontalLength < 0.001) continue;
+      if (WALKABLE_NAME.test(name)) {
+        mesh.userData.walkableSurface = true;
+        this.walkableMeshes.push(mesh);
+      } else {
+        mesh.userData.playerCollision = true;
+        this.obstacleMeshes.push(mesh);
+        this.playerCollisionMeshes.push(mesh);
+      }
 
-      // Same-height crosswise segments are the metal turn landings between flights.
-      if (Math.abs(end.y - start.y) < 0.001) {
-        const landing = new THREE.Mesh(
-          new THREE.BoxGeometry(stairWidth + 0.2, 0.16, horizontalLength + 0.08),
-          steel,
-        );
-        landing.position.set(start.x, start.y - 0.08, (start.z + end.z) / 2);
-        landing.castShadow = true;
-        landing.receiveShadow = true;
-        stairGroup.add(landing);
+      if (WALL_COLLIDER_NAMES.has(name)) {
+        mesh.updateWorldMatrix(true, false);
+        const bounds = new THREE.Box3().setFromObject(mesh);
+        if (!bounds.isEmpty()) {
+          colliders.push({
+            id: `col_leang_petta_kere_${mesh.name}`,
+            minX: bounds.min.x,
+            maxX: bounds.max.x,
+            minZ: bounds.min.z,
+            maxZ: bounds.max.z,
+            minY: bounds.min.y,
+            maxY: bounds.max.y,
+          });
+        }
+      }
+    });
 
-        for (const sideX of [-railOffset, railOffset]) {
-          const railStart = new THREE.Vector3(start.x + sideX, start.y + 0.98, start.z);
-          const railEnd = new THREE.Vector3(end.x + sideX, end.y + 0.98, end.z);
-          const midStart = railStart.clone().add(new THREE.Vector3(0, -0.42, 0));
-          const midEnd = railEnd.clone().add(new THREE.Vector3(0, -0.42, 0));
-          addTube(railStart, railEnd, 0.052, steel);
-          addTube(midStart, midEnd, 0.038, steel);
-          for (const p of [railStart, railEnd]) {
-            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.98, 8), darkSteel);
-            post.position.set(p.x, start.y + 0.49, p.z);
-            stairGroup.add(post);
+    this.registerInteractiveNodes(model);
+    this.buildNavigationData(model);
+    this.addCaveLighting();
+
+    // Cache bounds after the GLB's authored transforms and final ground snap.
+    this.group.updateMatrixWorld(true);
+    for (const object of [...this.walkableMeshes, ...this.obstacleMeshes]) {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) continue;
+      mesh.updateWorldMatrix(true, false);
+      mesh.geometry.computeBoundingBox();
+      mesh.userData.collisionBounds = new THREE.Box3().setFromObject(mesh);
+    }
+
+    if (!this.disposed) onModelReady(this.obstacleMeshes, colliders, this.playerCollisionMeshes);
+  }
+
+  /** Preserve every authored GLB transform; adjust only the facility's Y origin. */
+  private snapStairBaseToTerrain(model: THREE.Group): void {
+    const lowerMeshes = [
+      this.findMesh(model, 'Anak_Tangga_1'),
+      this.findMesh(model, 'Tiang_Utama_M1'),
+      this.findMesh(model, 'Tiang_Utama_M2'),
+    ].filter((mesh): mesh is THREE.Mesh => mesh !== null);
+    if (lowerMeshes.length === 0) return;
+
+    this.group.updateMatrixWorld(true);
+    const baseBounds = new THREE.Box3();
+    for (const mesh of lowerMeshes) baseBounds.union(new THREE.Box3().setFromObject(mesh));
+    const baseCenter = baseBounds.getCenter(new THREE.Vector3());
+    const groundY = computeLevel1GroundHeight(baseCenter.x, baseCenter.z);
+    this.group.position.y += groundY - baseBounds.min.y;
+    this.group.updateMatrixWorld(true);
+  }
+
+  private registerInteractiveNodes(model: THREE.Group): void {
+    const candidateNames = [
+      ['Panel_Utama_Babirusa'],
+      ['Panel_Samping_Cap_Tangan'],
+      ['Papan_Nama_Plat', 'Panel_Plat_Biru', 'Papan_Nama_Teks'],
+    ];
+    for (const names of candidateNames) {
+      let found: THREE.Mesh | null = null;
+      for (const name of names) {
+        found = this.findMesh(model, name);
+        if (found) break;
+      }
+      if (!found || this.interactiveObjects.includes(found)) continue;
+      found.userData.interactive = true;
+      this.interactiveObjects.push(found);
+    }
+  }
+
+  private buildNavigationData(model: THREE.Group): void {
+    this.navigationWaypoints.length = 0;
+    const waypointNames = [
+      'Pelat_Lantai_Mulut_Gua',
+      'Lantai_Platform_1',
+      'Lantai_Platform_2',
+      'Lantai_Platform_3',
+      'Lantai_Gua_Segmen_1',
+      'Lantai_Gua_Segmen_2',
+    ];
+    for (const name of waypointNames) {
+      const mesh = this.findMesh(model, name);
+      if (!mesh) continue;
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      if (bounds.isEmpty()) continue;
+      const position = bounds.getCenter(new THREE.Vector3());
+      position.y = bounds.max.y;
+      this.navigationWaypoints.push({ id: name, position });
+    }
+
+    const babirusaPanel = this.findMesh(model, 'Panel_Utama_Babirusa');
+    if (babirusaPanel) {
+      const bounds = new THREE.Box3().setFromObject(babirusaPanel);
+      const outward = babirusaPanel.getWorldDirection(new THREE.Vector3()).normalize();
+      this.navigationWaypoints.push({
+        id: 'Depan_Panel_Utama_Babirusa',
+        position: bounds.getCenter(new THREE.Vector3()).addScaledVector(outward, 1.4),
+      });
+    }
+    this.navigationWaypoints.sort((a, b) => a.position.y - b.position.y);
+
+    const firstStep = this.findMesh(model, 'Anak_Tangga_1');
+    const upperStep = this.findMesh(model, 'Anak_Tangga_3');
+    if (!firstStep || !upperStep) return;
+    const firstBounds = new THREE.Box3().setFromObject(firstStep);
+    const firstCenter = firstBounds.getCenter(new THREE.Vector3());
+    const upperCenter = new THREE.Box3().setFromObject(upperStep).getCenter(new THREE.Vector3());
+    const forward = new THREE.Vector3().subVectors(upperCenter, firstCenter);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(1, 0, 0);
+    forward.normalize();
+    this.caveApproachSpawn.position.copy(firstCenter).addScaledVector(forward, -1.8);
+    this.caveApproachSpawn.position.y = computeLevel1GroundHeight(
+      this.caveApproachSpawn.position.x,
+      this.caveApproachSpawn.position.z,
+    );
+    this.caveApproachSpawn.lookAt.copy(firstCenter);
+    this.caveApproachSpawn.lookAt.y = firstCenter.y + 0.25;
+  }
+
+  private addCaveLighting(): void {
+    const ambient = new THREE.HemisphereLight(0xe6f2ff, 0x4e4030, 0.55);
+    ambient.name = 'LeangPettaKere_AmbientHemisphere';
+    ambient.position.set(0, 8, 0);
+    this.group.add(ambient);
+
+    const openingLight = new THREE.DirectionalLight(0xffe2b8, 1.35);
+    openingLight.name = 'LeangPettaKere_OpeningLight';
+    openingLight.position.set(0, 13, 8);
+    openingLight.target.position.set(0, 7, -3);
+    openingLight.castShadow = true;
+    openingLight.shadow.mapSize.set(2048, 2048);
+    openingLight.shadow.camera.near = 0.5;
+    openingLight.shadow.camera.far = 32;
+    openingLight.shadow.camera.left = -11;
+    openingLight.shadow.camera.right = 11;
+    openingLight.shadow.camera.top = 13;
+    openingLight.shadow.camera.bottom = -8;
+    openingLight.shadow.bias = -0.0003;
+    openingLight.shadow.normalBias = 0.025;
+    this.group.add(openingLight, openingLight.target);
+
+    for (const [index, mesh] of this.interactiveObjects.entries()) {
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      if (bounds.isEmpty()) continue;
+      const localPosition = this.group.worldToLocal(bounds.getCenter(new THREE.Vector3()));
+      const panelLight = new THREE.PointLight(0xffd29a, 0.8, 7.5, 2);
+      panelLight.name = `LeangPettaKere_PanelFill_${index + 1}`;
+      panelLight.position.copy(localPosition).add(new THREE.Vector3(0, 0.15, 0));
+      this.group.add(panelLight);
+    }
+  }
+
+  private findMesh(root: THREE.Object3D, name: string): THREE.Mesh | null {
+    let found: THREE.Mesh | null = null;
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && this.cleanName(mesh.name) === name) found ??= mesh;
+    });
+    return found;
+  }
+
+  private cleanName(name: string): string {
+    return name.replace(/\.\d{3}$/, '');
+  }
+
+  private setPbrColorSpace(materialOrMaterials: THREE.Material | THREE.Material[]): void {
+    const materials = Array.isArray(materialOrMaterials) ? materialOrMaterials : [materialOrMaterials];
+    for (const material of materials) {
+      const pbr = material as THREE.MeshStandardMaterial;
+      if (pbr.map) pbr.map.colorSpace = THREE.SRGBColorSpace;
+      if (pbr.emissiveMap) pbr.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      material.needsUpdate = true;
+    }
+  }
+
+  private setRockRoughness(materialOrMaterials: THREE.Material | THREE.Material[]): void {
+    const materials = Array.isArray(materialOrMaterials) ? materialOrMaterials : [materialOrMaterials];
+    for (const material of materials) {
+      if ('roughness' in material) {
+        const pbr = material as THREE.MeshStandardMaterial;
+        pbr.roughness = Math.max(pbr.roughness, 0.84);
+      }
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.disposeSceneResources(this.modelRoot, true);
+  }
+
+  private disposeSceneResources(root: THREE.Object3D, disposeMaterials: boolean): void {
+    const disposedTextures = new Set<THREE.Texture>();
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const pbr = material as THREE.MeshStandardMaterial;
+        for (const texture of [pbr.map, pbr.emissiveMap, pbr.normalMap, pbr.roughnessMap, pbr.metalnessMap]) {
+          if (texture && !disposedTextures.has(texture)) {
+            disposedTextures.add(texture);
+            texture.dispose();
           }
         }
-        continue;
+        if (disposeMaterials) material.dispose();
       }
-
-      const stepCount = Math.max(2, Math.ceil(horizontalLength / 0.42));
-      const treadDepth = horizontalLength / stepCount;
-      const flightRails: Array<{ side: number; top: THREE.Vector3[]; mid: THREE.Vector3[] }> = [];
-      for (const side of [-1, 1]) flightRails.push({ side, top: [], mid: [] });
-
-      for (let step = 0; step < stepCount; step++) {
-        const u = (step + 1) / stepCount;
-        const centerU = (step + 0.5) / stepCount;
-        const x = THREE.MathUtils.lerp(start.x, end.x, centerU);
-        const z = THREE.MathUtils.lerp(start.z, end.z, centerU);
-        const topY = THREE.MathUtils.lerp(start.y, end.y, u);
-        const tread = new THREE.Mesh(
-          new THREE.BoxGeometry(treadDepth + 0.045, 0.13, stairWidth),
-          steel,
-        );
-        tread.position.set(x, topY - 0.065, z);
-        tread.castShadow = true;
-        tread.receiveShadow = true;
-        stairGroup.add(tread);
-
-        // Three anti-slip bars on each grated tread echo the open steel nosing in the photo.
-        for (const offset of [-0.12, 0, 0.12]) {
-          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, stairWidth - 0.12), darkSteel);
-          grip.position.set(x + offset, topY + 0.008, z);
-          stairGroup.add(grip);
-        }
-      }
-
-      const postCount = Math.max(1, Math.ceil(horizontalLength / 1.15));
-      for (let postIndex = 0; postIndex <= postCount; postIndex++) {
-        const u = postIndex / postCount;
-        const x = THREE.MathUtils.lerp(start.x, end.x, u);
-        const y = THREE.MathUtils.lerp(start.y, end.y, u);
-        const z = THREE.MathUtils.lerp(start.z, end.z, u);
-        for (const rail of flightRails) {
-          const railZ = z + rail.side * railOffset;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.98, 8), darkSteel);
-          post.position.set(x, y + 0.49, railZ);
-          post.castShadow = true;
-          stairGroup.add(post);
-          rail.top.push(new THREE.Vector3(x, y + 0.98, railZ));
-          rail.mid.push(new THREE.Vector3(x, y + 0.55, railZ));
-        }
-      }
-
-      for (const rail of flightRails) {
-        const topCurve = new THREE.CatmullRomCurve3(rail.top);
-        const midCurve = new THREE.CatmullRomCurve3(rail.mid);
-        stairGroup.add(new THREE.Mesh(new THREE.TubeGeometry(topCurve, 32, 0.055, 8, false), steel));
-        stairGroup.add(new THREE.Mesh(new THREE.TubeGeometry(midCurve, 32, 0.04, 8, false), steel));
-
-        // Structural stringer below each outer edge of the flight.
-        const stringerStart = new THREE.Vector3(start.x, start.y - 0.16, start.z + rail.side * (stairWidth / 2 - 0.08));
-        const stringerEnd = new THREE.Vector3(end.x, end.y - 0.16, end.z + rail.side * (stairWidth / 2 - 0.08));
-        addTube(stringerStart, stringerEnd, 0.085, darkSteel);
-      }
-    }
-
-    this.group.add(stairGroup);
-  }
-
-  /**
-   * Site Informational Board for Leang Petta Kere
-   */
-  private buildSignboard(): void {
-    const signGroup = new THREE.Group();
-    signGroup.position.set(-1.8, 0, 2.2);
-
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 0.08), this.mats.woodDark);
-    post.position.y = 0.7;
-    signGroup.add(post);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(6, 6, 500, 244);
-
-    ctx.fillStyle = '#f87171';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('F. LEANG PETTA KERE', 256, 60);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '22px sans-serif';
-    ctx.fillText('Gua Tebing Karst (Ketinggian ~15m)', 256, 115);
-    ctx.fillText('Lukisan Cap Tangan & Babi Rusa', 256, 155);
-    ctx.fillText('Situs Arkeologi Prasejarah Tertua Dunia', 256, 195);
-
-    const boardMat = new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas),
+      mesh.geometry.dispose();
     });
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.7, 0.05), boardMat);
-    board.position.set(0, 1.35, 0);
-    signGroup.add(board);
-
-    this.group.add(signGroup);
   }
 }

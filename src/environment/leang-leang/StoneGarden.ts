@@ -3,7 +3,7 @@
  * Phase 3 — Object D: Taman Batu (Karst Stone Garden)
  * Iconic Maros-Pangkep jagged limestone karst towers rising directly from lush grass.
  * Features:
- * - 35+ unique procedural tower karst limestone boulders and pinnacles (1.5m to 5.5m tall)
+ * - Authored, baked karst tower and boulder layout from the supplied GLB
  * - PBR limestone textures with solution fluting, erosion grooves, and jagged summits
  * - Pockets with tropical ferns and moss clinging to fissures
  * - Stone walkway seamlessly weaving between rock clusters
@@ -12,139 +12,121 @@
  */
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { EnvironmentMaterials } from '../../engine/Environment';
 import type { MaterialTextureSet } from '../../graphics/TextureManager';
 import { SITE_FACILITIES } from './SiteLayoutConfig';
 
+const ROCK_GARDEN_MODEL_URL = '/models/BebatuanTamanBatuLeang-Leang.glb';
+
 export class StoneGarden {
-  public group: THREE.Group;
-  public obstacleMeshes: THREE.Object3D[] = [];
+  public readonly group = new THREE.Group();
+  public readonly obstacleMeshes: THREE.Object3D[] = [];
+  public readonly ready: Promise<void>;
+
+  private disposed = false;
+  private loadedScene: THREE.Group | null = null;
 
   constructor(
     private mats: EnvironmentMaterials,
     private textures: MaterialTextureSet,
+    private readonly onModelReady?: (obstacles: THREE.Object3D[]) => void,
   ) {
-    this.group = new THREE.Group();
     this.group.name = 'StoneGarden_FacilityD';
 
     const cfg = SITE_FACILITIES.stoneGarden;
     this.group.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
+    this.group.rotation.set(cfg.rotation[0], cfg.rotation[1], cfg.rotation[2]);
+    this.group.scale.set(1, 1, 1);
 
-    this.buildKarstRockFormations();
+    this.ready = this.loadRockGarden();
     this.buildGardenWalkways();
     this.buildRockVegetation();
     this.buildSignboard();
   }
 
-  /**
-   * Generates multiple diverse variations of tower karst geometries
-   */
-  private createKarstPinnacleGeometry(seed: number, height: number, radius: number): THREE.BufferGeometry {
-    // Tapered cylinder with multiple vertical subdivision rings
-    const geo = new THREE.CylinderGeometry(radius * 0.45, radius, height, 12, 16);
-    const pos = geo.attributes.position;
-
-    // Displace vertices to create fluted, weathered limestone surface
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-
-      const angle = Math.atan2(vz, vx);
-      const normY = (vy + height / 2) / height;
-
-      // Solution fluting (vertical grooves characteristic of karst erosion)
-      const fluting = Math.sin(angle * 7 + seed) * 0.14 * (1 - normY * 0.4);
-      // Rough limestone noise
-      const noise =
-        Math.sin(vx * 3.5 + seed) * Math.cos(vz * 3.2) * 0.12 +
-        Math.sin(vy * 4.2 + angle * 2) * 0.08;
-
-      // Jagged sharp summit
-      let summitDisplacement = 0;
-      if (normY > 0.75) {
-        summitDisplacement = Math.sin(angle * 3 + seed * 2) * 0.25;
-      }
-
-      const radDisplacement = fluting + noise;
-      const curRad = Math.hypot(vx, vz);
-      const newRad = Math.max(0.1, curRad + radDisplacement);
-
-      pos.setX(i, Math.cos(angle) * newRad);
-      pos.setY(i, vy + summitDisplacement);
-      pos.setZ(i, Math.sin(angle) * newRad);
+  /** Load the GLB's baked layout at the Stone Garden facility origin. */
+  private async loadRockGarden(): Promise<void> {
+    let model: THREE.Group;
+    try {
+      model = (await new GLTFLoader().loadAsync(ROCK_GARDEN_MODEL_URL)).scene;
+    } catch (error) {
+      console.error(`Gagal memuat bebatuan Taman Batu (${ROCK_GARDEN_MODEL_URL}).`, error);
+      return;
+    }
+    if (this.disposed) {
+      this.disposeSceneResources(model);
+      return;
     }
 
-    geo.computeVertexNormals();
-    return geo;
-  }
-
-  /**
-   * Builds 35+ realistic tower karst rock formations spread across the lawn
-   */
-  private buildKarstRockFormations(): void {
-    // Seeded rock coordinates relative to Stone Garden center (area ~ 40m x 45m)
-    const rockDefinitions = [
-      // Cluster 1 (West group)
-      { x: -16, z: -14, h: 4.8, r: 1.8, s: 1 },
-      { x: -18, z: -9, h: 3.6, r: 1.5, s: 2 },
-      { x: -13, z: -18, h: 4.2, r: 1.6, s: 3 },
-      { x: -20, z: -16, h: 3.2, r: 1.3, s: 4 },
-      { x: -15, z: -7, h: 2.8, r: 1.2, s: 5 },
-
-      // Cluster 2 (Central North group)
-      { x: -4, z: -15, h: 5.2, r: 2.1, s: 6 },
-      { x: 1, z: -18, h: 4.5, r: 1.7, s: 7 },
-      { x: -2, z: -11, h: 3.8, r: 1.4, s: 8 },
-      { x: 3, z: -14, h: 3.4, r: 1.3, s: 9 },
-
-      // Cluster 3 (Central South group)
-      { x: -8, z: 2, h: 4.6, r: 1.9, s: 10 },
-      { x: -12, z: 6, h: 3.9, r: 1.5, s: 11 },
-      { x: -5, z: 8, h: 3.2, r: 1.3, s: 12 },
-      { x: -14, z: 12, h: 2.9, r: 1.2, s: 13 },
-
-      // Cluster 4 (East group near path)
-      { x: 6, z: -2, h: 4.9, r: 1.8, s: 14 },
-      { x: 10, z: -6, h: 4.1, r: 1.6, s: 15 },
-      { x: 8, z: 5, h: 3.7, r: 1.5, s: 16 },
-      { x: 12, z: 2, h: 3.1, r: 1.2, s: 17 },
-
-      // Cluster 5 (Southwestern clearing boulders)
-      { x: -18, z: 18, h: 3.5, r: 1.4, s: 18 },
-      { x: -14, z: 22, h: 4.0, r: 1.6, s: 19 },
-      { x: -9, z: 20, h: 2.7, r: 1.1, s: 20 },
-
-      // Cluster 6 (North perimeter standing stones)
-      { x: -12, z: -22, h: 4.4, r: 1.7, s: 21 },
-      { x: -6, z: -25, h: 5.1, r: 2.0, s: 22 },
-      { x: 2, z: -24, h: 4.2, r: 1.6, s: 23 },
-
-      // Intermediate natural boulder clusters
-      { x: -6, z: -5, h: 2.4, r: 1.1, s: 24 },
-      { x: 0, z: 0, h: 2.6, r: 1.0, s: 25 },
-      { x: 4, z: -9, h: 2.8, r: 1.2, s: 26 },
-      { x: -10, z: -10, h: 3.0, r: 1.3, s: 27 },
-      { x: 7, z: 12, h: 2.5, r: 1.1, s: 28 },
-    ];
-
-    const karstMat = this.mats.karst;
-    const darkKarstMat = this.mats.karstDark;
-
-    for (let idx = 0; idx < rockDefinitions.length; idx++) {
-      const def = rockDefinitions[idx];
-      const mat = idx % 2 === 0 ? karstMat : darkKarstMat;
-
-      const geo = this.createKarstPinnacleGeometry(def.s, def.h, def.r);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(def.x, def.h / 2, def.z);
-      mesh.rotation.y = (def.s * 1.35) % (Math.PI * 2);
+    model.name = 'BebatuanTamanBatu_BakedLayout';
+    model.position.set(0, 0, 0);
+    this.group.add(model);
+    this.loadedScene = model;
+    this.group.updateMatrixWorld(true);
+    model.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.userData.disposeMaterial = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.geometry.computeBoundingBox();
+      const name = mesh.name.replace(/\.\d{3}$/, '');
+      if (name === 'SM_BatuKecil_14') {
+        mesh.visible = false;
+        mesh.userData.collisionIgnore = true;
+        mesh.userData.playerCollision = false;
+        return;
+      }
+      if (/^SM_BatuKecil_/i.test(name)) {
+        mesh.userData.collisionIgnore = true;
+        mesh.userData.playerCollision = false;
+        return;
+      }
+      if (/^SM_Karst_|^SM_Kubah_Karst_Kedua$|^SM_Menara_Karst_Utama$/i.test(name)) {
+        mesh.userData.playerCollision = true;
+        this.obstacleMeshes.push(mesh);
+      }
+    });
 
-      this.group.add(mesh);
-      this.obstacleMeshes.push(mesh);
+    this.group.updateMatrixWorld(true);
+    for (const object of this.obstacleMeshes) {
+      const mesh = object as THREE.Mesh;
+      mesh.updateWorldMatrix(true, false);
+      mesh.geometry.computeBoundingBox();
+      mesh.userData.collisionBounds = new THREE.Box3().setFromObject(mesh);
     }
+    if (!this.disposed) this.onModelReady?.(this.obstacleMeshes);
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.loadedScene) this.disposeSceneResources(this.loadedScene);
+    this.loadedScene = null;
+    this.obstacleMeshes.length = 0;
+  }
+
+  private disposeSceneResources(scene: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      geometries.add(mesh.geometry);
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      list.forEach((material) => {
+        materials.add(material);
+        Object.values(material).forEach((value) => {
+          if (value && typeof value === 'object' && (value as THREE.Texture).isTexture) {
+            textures.add(value as THREE.Texture);
+          }
+        });
+      });
+    });
+    geometries.forEach((geometry) => geometry.dispose());
+    textures.forEach((texture) => texture.dispose());
+    materials.forEach((material) => material.dispose());
   }
 
   /**
@@ -276,5 +258,6 @@ export class StoneGarden {
     signGroup.add(board);
 
     this.group.add(signGroup);
+    this.obstacleMeshes.push(signGroup);
   }
 }

@@ -15,23 +15,25 @@ import {
   createResearchMapProp,
 } from '../engine/Environment';
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
-import { computeLevel1GroundHeight, type AABBCollider, type CylinderCollider } from '../player/Collision';
+import {
+  computeLevel1GroundHeight,
+  registerCollisionMeshes,
+  type AABBCollider,
+  type CylinderCollider,
+} from '../player/Collision';
 import { createInvisibleHitbox, disposeObjectTree, type BuiltLevel, type LevelBuildContext } from './LevelTypes';
 import { LeangLeangEnvironment } from '../environment/leang-leang/LeangLeangEnvironment';
 
 export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
   const root = new THREE.Group();
   const { materials: mats, textures, interaction } = ctx;
-  const obstacleMeshes: THREE.Object3D[] = [];
-  const aabbs: AABBCollider[] = [];
-  const cylinders: CylinderCollider[] = [];
-
   // 1. Comprehensive Realistic 3D Environment of Taman Arkeologi Leang-Leang
   const env = new LeangLeangEnvironment(mats, textures, interaction);
+  // Keep these arrays live: the GLB loader fills them when its meshes arrive.
+  const obstacleMeshes = env.obstacleMeshes;
+  const aabbs: AABBCollider[] = env.aabbs;
+  const cylinders: CylinderCollider[] = env.cylinders;
   root.add(env.root);
-  obstacleMeshes.push(...env.obstacleMeshes);
-  aabbs.push(...env.aabbs);
-  cylinders.push(...env.cylinders);
 
   // 2. Gate Barrier Collider & Altar Mechanism
   const gateDoorCollider: AABBCollider = {
@@ -261,14 +263,20 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
 
   // 5. Expedition Continuation Station at Leang Petta Kere / North Trail
   const nextLevelHit = createInvisibleHitbox(4.0, 3.5, 4.0);
-  nextLevelHit.position.set(41.0, 15.0, -84.0); // Inside Leang Petta Kere
+  const pettaKerePosition = env.leangPettaKere.group.position;
+  nextLevelHit.position.set(pettaKerePosition.x, 9.0, pettaKerePosition.z);
   root.add(nextLevelHit);
+  const nextLevelAnchor = new THREE.Vector3(
+    pettaKerePosition.x,
+    9.0,
+    pettaKerePosition.z,
+  );
   interaction.register({
     id: 'l1_expedition_continue',
     hitMesh: nextLevelHit,
-    anchorWorldPos: new THREE.Vector3(41.0, 15.0, -84.0),
-    inspectCamPos: new THREE.Vector3(39.0, 15.8, -82.0),
-    inspectLookAt: new THREE.Vector3(41.0, 15.2, -84.0),
+    anchorWorldPos: nextLevelAnchor,
+    inspectCamPos: nextLevelAnchor.clone().add(new THREE.Vector3(-2.0, 0.8, 2.0)),
+    inspectLookAt: nextLevelAnchor.clone().add(new THREE.Vector3(0, 0.2, 0)),
     maxDistance: 5.0,
     payload: {
       id: 'l1_expedition_continue',
@@ -277,7 +285,7 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
       classification: 'Catatan Ekspedisi (Fiksi)',
       summary: 'Menjelajahi kawasan lembah karst dan persawahan liar di balik bukit Leang-Leang.',
       detail:
-        'Anda telah mencapai situs puncak Leang Petta Kere setinggi 15 meter. Lanjutkan ekspedisi Anda melintasi lembah karst dan lanskap persawahan purba.',
+        'Anda telah mencapai situs puncak Leang Petta Kere. Lanjutkan ekspedisi Anda melintasi lembah karst dan lanskap persawahan purba.',
       visualType: 'map',
       actionLabel: 'Lanjut ke Level 2',
     },
@@ -291,15 +299,34 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
   });
 
   // Realistic bounds encompassing the whole reconstructed site
+  root.updateMatrixWorld(true);
+  const excludedWalkables = new Set<THREE.Object3D>([
+    ...env.bolaLeppangeng.walkableMeshes,
+    ...env.informationCenter.walkableMeshes,
+    ...env.leangPettaKere.walkableMeshes,
+  ]);
+  const registeredMeshes = registerCollisionMeshes(obstacleMeshes, excludedWalkables);
+  const registeredMeshSet = new Set(env.meshObstacles);
+  for (const mesh of registeredMeshes) {
+    if (!registeredMeshSet.has(mesh)) {
+      env.meshObstacles.push(mesh);
+      registeredMeshSet.add(mesh);
+    }
+  }
   const collisionWorld = {
     aabbs,
     cylinders,
+    meshObstacles: env.meshObstacles,
+    walkableMeshes: env.walkableMeshes,
     bounds: { minX: -65, maxX: 65, minZ: -145, maxZ: 38 },
-    getGroundHeight: computeLevel1GroundHeight,
+    getGroundHeight: (x: number, z: number, currentY?: number) =>
+      env.getGroundHeight(x, z, currentY, computeLevel1GroundHeight(x, z)),
   };
 
   let gateOpenAlpha = ctx.getState().gateUnlocked ? 1 : 0;
   let gateUnlockedApplied = ctx.getState().gateUnlocked;
+  const pettaeGroupPosition = env.leangPettae.group.position;
+  const pettaKereGroupPosition = env.leangPettaKere.group.position;
 
   return {
     levelId: 1,
@@ -307,12 +334,25 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
     collisionWorld,
     cameraObstacleMeshes: obstacleMeshes,
     caveZones: [
-      { id: 'l1_leang_pettae', x: 36.0, z: -34.0, innerRadius: 4.5, outerRadius: 8.5 },
-      { id: 'l1_leang_petta_kere', x: 41.0, z: -84.0, innerRadius: 4.0, outerRadius: 7.5 },
+      {
+        id: 'l1_leang_pettae',
+        x: pettaeGroupPosition.x + 4.5,
+        z: pettaeGroupPosition.z + 6.0,
+        innerRadius: 4.5,
+        outerRadius: 8.5,
+      },
+      {
+        id: 'l1_leang_petta_kere',
+        x: pettaKereGroupPosition.x,
+        z: pettaKereGroupPosition.z,
+        innerRadius: 4.0,
+        outerRadius: 7.5,
+      },
     ],
     titleFocusCenter: new THREE.Vector3(0, 1.2, 0),
     update: (dt: number, elapsed: number, playerPos: THREE.Vector3, state: GameStateData) => {
       const showMarkers = getDifficultyConfig(state.currentDifficulty).showObjectiveMarkers;
+      env.leangPettae.update(dt);
 
       if (!state.hasMap && showMarkers) {
         mapBeacon.visible = true;
@@ -330,6 +370,7 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
 
       const targetOpen = state.gateUnlocked ? 1 : 0;
       gateOpenAlpha = THREE.MathUtils.lerp(gateOpenAlpha, targetOpen, 1 - Math.exp(-4.5 * dt));
+      env.entrance.setGateOpenAlpha(gateOpenAlpha, state.gateUnlocked);
 
       // Animate altar mechanism when not yet unlocked
       if (!state.gateUnlocked) {

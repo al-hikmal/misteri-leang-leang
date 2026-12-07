@@ -50,17 +50,72 @@ export interface InteractableEntry {
 }
 
 const _ndcCenter = new THREE.Vector2(0, 0);
+const _pointerNdc = new THREE.Vector2(0, 0);
 const _camForward = new THREE.Vector3();
 const _toObj = new THREE.Vector3();
 
 export class InteractionSystem {
   private readonly raycaster = new THREE.Raycaster();
   private entries: InteractableEntry[] = [];
+  private pointerCanvas: HTMLCanvasElement | null = null;
+  private pointerHoverEntry: InteractableEntry | null = null;
+  private pointerMoved = false;
+  private pointerMoveHandler: ((event: PointerEvent) => void) | null = null;
+  private pointerLeaveHandler: (() => void) | null = null;
+  private pointerClickHandler: ((event: MouseEvent) => void) | null = null;
   public currentTarget: InteractableEntry | null = null;
+
+  public attachPointer(canvas: HTMLCanvasElement, onSelect: (entry: InteractableEntry) => void): void {
+    this.detachPointer();
+    this.pointerCanvas = canvas;
+    this.pointerMoveHandler = (event) => {
+      if (document.pointerLockElement === canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      _pointerNdc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      this.pointerMoved = true;
+    };
+    this.pointerLeaveHandler = () => {
+      this.pointerMoved = false;
+      this.pointerHoverEntry = null;
+      canvas.style.cursor = '';
+    };
+    this.pointerClickHandler = (event) => {
+      if (document.pointerLockElement === canvas || !this.pointerHoverEntry) return;
+      event.preventDefault();
+      onSelect(this.pointerHoverEntry);
+    };
+    canvas.addEventListener('pointermove', this.pointerMoveHandler);
+    canvas.addEventListener('pointerleave', this.pointerLeaveHandler);
+    canvas.addEventListener('click', this.pointerClickHandler);
+  }
+
+  public detachPointer(): void {
+    if (this.pointerCanvas && this.pointerMoveHandler) {
+      this.pointerCanvas.removeEventListener('pointermove', this.pointerMoveHandler);
+    }
+    if (this.pointerCanvas && this.pointerLeaveHandler) {
+      this.pointerCanvas.removeEventListener('pointerleave', this.pointerLeaveHandler);
+    }
+    if (this.pointerCanvas && this.pointerClickHandler) {
+      this.pointerCanvas.removeEventListener('click', this.pointerClickHandler);
+      this.pointerCanvas.style.cursor = '';
+    }
+    this.pointerCanvas = null;
+    this.pointerMoveHandler = null;
+    this.pointerLeaveHandler = null;
+    this.pointerClickHandler = null;
+    this.pointerHoverEntry = null;
+    this.pointerMoved = false;
+  }
 
   public clear(): void {
     this.entries = [];
     this.currentTarget = null;
+    this.pointerHoverEntry = null;
+    if (this.pointerCanvas) this.pointerCanvas.style.cursor = '';
   }
 
   public register(entry: InteractableEntry): void {
@@ -81,11 +136,15 @@ export class InteractionSystem {
   public update(camera: THREE.Camera, playerPos: THREE.Vector3): InteractableEntry | null {
     if (this.entries.length === 0) {
       this.currentTarget = null;
+      this.pointerHoverEntry = null;
+      if (this.pointerCanvas) this.pointerCanvas.style.cursor = '';
       return null;
     }
 
     const hitMeshes = this.entries.map((e) => e.hitMesh);
-    this.raycaster.setFromCamera(_ndcCenter, camera);
+    const usePointer = this.pointerMoved && this.pointerCanvas && document.pointerLockElement !== this.pointerCanvas;
+    this.pointerHoverEntry = null;
+    this.raycaster.setFromCamera(usePointer ? _pointerNdc : _ndcCenter, camera);
     this.raycaster.near = 0.1;
     this.raycaster.far = 7.5;
 
@@ -96,6 +155,8 @@ export class InteractionSystem {
       if (found) {
         const distToPlayer = playerPos.distanceTo(found.anchorWorldPos);
         if (distToPlayer <= found.maxDistance) {
+          this.pointerHoverEntry = usePointer ? found : null;
+          if (this.pointerCanvas) this.pointerCanvas.style.cursor = this.pointerHoverEntry ? 'pointer' : '';
           this.currentTarget = found;
           return found;
         }
@@ -119,6 +180,8 @@ export class InteractionSystem {
     }
 
     this.currentTarget = best;
+    this.pointerHoverEntry = null;
+    if (this.pointerCanvas) this.pointerCanvas.style.cursor = '';
     return best;
   }
 }

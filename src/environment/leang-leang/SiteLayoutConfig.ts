@@ -74,7 +74,7 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     position: [13.5, 0, -13.0],
     rotation: [0, -Math.PI / 6, 0],
     scale: [1, 1, 1],
-    dimensions: [10.4, 7.5, 7.4],
+    dimensions: [9.77, 7.74, 10.18],
     description:
       'Rumah panggung tradisional Bugis/Makassar berbahan kayu ulin dengan atap pelana dan ornamen timpa laja bertingkat di sisi kanan halaman masuk.',
   },
@@ -88,7 +88,9 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     // The A-frame entrance and stair face east (+X).
     rotation: [0, Math.PI / 2, 0],
     scale: [1, 1, 1],
-    dimensions: [11.0, 10.5, 13.5],
+    // Bounds of the supplied GLB in its local Y-up orientation. It includes
+    // the integrated walkway; the model loader supplies mesh-specific colliders.
+    dimensions: [10.7, 7.63, 19.0],
     description:
       'Bangunan arsitektur khas A-frame (segitiga tinggi) dengan fasad kaca penuh, rangka kayu/baja putih, dan teras panggung bertangga.',
   },
@@ -112,7 +114,7 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     code: 'D',
     name: 'Taman Batu (Karst Stone Garden)',
     category: 'nature',
-    position: [-13.0, 0, -72.0],
+    position: [-18.0, 0, -77.0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
     dimensions: [34.0, 6.0, 42.0],
@@ -125,7 +127,7 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     code: 'E',
     name: 'Bola Toana',
     category: 'facility',
-    position: [22.5, 0, -104.0],
+    position: [26.5, 0, -104.0],
     rotation: [0, -Math.PI / 8, 0],
     scale: [1, 1, 1],
     dimensions: [9.4, 6.5, 7.6],
@@ -138,12 +140,13 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     code: 'F',
     name: 'Leang Petta Kere',
     category: 'cave',
-    position: [41.0, 14.8, -84.0],
-    rotation: [0, 0, 0],
+    // Base of the native-scale stair/cave assets sits on the flattened terrace.
+    position: [41.0, 1.68, -84.0],
+    rotation: [0, -Math.PI / 2, 0],
     scale: [1, 1, 1],
-    dimensions: [14.0, 8.0, 12.0],
+    dimensions: [10.9, 16.3, 10.9],
     description:
-      'Gua prasejarah pada tebing karst setinggi ~15 meter di atas tanah, dicapai lewat tangga tebing, menyimpan cap tangan oker merah dan lukisan babi rusa tertua.',
+      'Gua prasejarah pada tebing karst, dicapai lewat tangga tebing, menyimpan cap tangan oker merah dan lukisan babi rusa tertua.',
   },
 
   leangPettae: {
@@ -151,7 +154,9 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     code: 'G',
     name: 'Leang Pettae',
     category: 'cave',
-    position: [31.5, 0.0, -40.0],
+    // Set the cave body into the eastern cliff line; the authored entrance
+    // marker remains on the open western approach.
+    position: [38.5, 0.0, -40.0],
     rotation: [0, -Math.PI / 2.6, 0],
     scale: [1, 1, 1],
     dimensions: [15.0, 7.0, 13.0],
@@ -200,15 +205,3 @@ export const RIVER_SPLINE_POINTS: Array<[number, number, number]> = [
   [38.0, -1.35, 38.0],
 ];
 
-/**
- * Walkable centerline of the three-flight steel stair and its two landings.
- * Each point is [worldX, elevation, worldZ], rising from the lower path to the cave terrace.
- */
-export const PETTA_KERE_STAIR_PATH: ReadonlyArray<readonly [number, number, number]> = [
-  [23.0, 0.0, -84.0],
-  [32.0, 4.93, -84.0],
-  [32.0, 4.93, -81.5],
-  [26.0, 9.87, -81.5],
-  [26.0, 9.87, -84.0],
-  [39.0, 14.8, -82.9],
-];

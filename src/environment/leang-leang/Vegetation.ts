@@ -12,6 +12,15 @@ import * as THREE from 'three';
 import type { EnvironmentMaterials } from '../../engine/Environment';
 import type { MaterialTextureSet } from '../../graphics/TextureManager';
 
+const TREE_FREE_ENTRY_ZONES = [
+  // Main road from the extended gate approach, including its shoulders.
+  { minX: -82, maxX: 82, minZ: 7.3, maxZ: 15.6 },
+  // Paved pedestrian spine through the entrance courtyard.
+  { minX: -5, maxX: 5, minZ: -10, maxZ: 29 },
+  // Forecourt and both sides of the main gate.
+  { minX: -18, maxX: 18, minZ: -9, maxZ: 24 },
+];
+
 export class Vegetation {
   public group: THREE.Group;
   public obstacleMeshes: THREE.Object3D[] = [];
@@ -72,6 +81,7 @@ export class Vegetation {
 
     for (let i = 0; i < treeCoords.length; i++) {
       const tc = treeCoords[i];
+      if (!this.isPlacementClear(tc.x, tc.z, tc.s * 2.7)) continue;
       const tree = new THREE.Group();
       tree.position.set(tc.x, 0, tc.z);
       tree.scale.setScalar(tc.s);
@@ -123,6 +133,7 @@ export class Vegetation {
     const frondMat = this.mats.frond;
 
     for (const pc of palmCoords) {
+      if (!this.isPlacementClear(pc.x, pc.z, 1.8)) continue;
       const palm = new THREE.Group();
       palm.position.set(pc.x, 0, pc.z);
 
@@ -161,11 +172,20 @@ export class Vegetation {
     ];
 
     for (const [bx, bz] of bushCoords) {
+      if (!this.isPlacementClear(bx, bz, 1.25)) continue;
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 1), bushMat);
       bush.position.set(bx, 0.6, bz);
       bush.scale.set(1.2, 0.8, 1.1);
       bush.castShadow = true;
       this.group.add(bush);
     }
+  }
+
+  /** Keeps tree canopies, palm crowns, and shrubs clear of the entrance routes. */
+  private isPlacementClear(x: number, z: number, radius: number): boolean {
+    return !TREE_FREE_ENTRY_ZONES.some((zone) =>
+      x + radius >= zone.minX && x - radius <= zone.maxX &&
+      z + radius >= zone.minZ && z - radius <= zone.maxZ,
+    );
   }
 }

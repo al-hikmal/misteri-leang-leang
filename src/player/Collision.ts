@@ -1,4 +1,5 @@
-import { PETTA_KERE_STAIR_PATH } from '../environment/leang-leang/SiteLayoutConfig';
+import * as THREE from 'three';
+import { SITE_FACILITIES } from '../environment/leang-leang/SiteLayoutConfig';
 
 export interface AABBCollider {
   id: string;
@@ -29,13 +30,121 @@ export interface WorldBounds {
 export interface CollisionWorld {
   aabbs: AABBCollider[];
   cylinders: CylinderCollider[];
+  meshObstacles?: THREE.Object3D[];
+  walkableMeshes?: THREE.Object3D[];
   bounds: WorldBounds;
-  getGroundHeight: (x: number, z: number) => number;
+  getGroundHeight: (x: number, z: number, currentY?: number) => number;
 }
 
 export interface Vec2XZ {
   x: number;
   z: number;
+}
+
+export interface StairMeshGroups {
+  walkableMeshes: THREE.Mesh[];
+  obstacleMeshes: THREE.Mesh[];
+}
+
+const meshCollisionRaycaster = new THREE.Raycaster();
+const horizontalCollisionDirections = Array.from({ length: 16 }, (_, index) => {
+  const angle = (index / 16) * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+});
+
+// Local-space bounds of Lantai_Dalam_Gua in public/models/LeangPettae.glb.
+// The terrain mask applies the configured facility transform before evaluating
+// this footprint, so it stays aligned with the cave's authored world rotation.
+const PETTAE_FLOOR_LOCAL_BOUNDS = {
+  minX: -4.9,
+  maxX: 4.9,
+  minZ: -24.6,
+  maxZ: -3.5,
+};
+const PETTAE_FLOOR_FALLOFF = 4.0;
+const PETTAE_ENTRY_LOCAL_BOUNDS = {
+  minX: -2.8,
+  maxX: 2.8,
+  minZ: -3.5,
+  maxZ: 6.0,
+};
+const PETTAE_ENTRY_FALLOFF = 2.2;
+
+function smoothStep01(value: number): number {
+  const t = THREE.MathUtils.clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function distanceToLocalRect(
+  x: number,
+  z: number,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+): number {
+  const dx = Math.max(bounds.minX - x, 0, x - bounds.maxX);
+  const dz = Math.max(bounds.minZ - z, 0, z - bounds.maxZ);
+  return Math.hypot(dx, dz);
+}
+
+/** Depresses the cave floor and blends an even access path back into the lawn. */
+function applyLeangPettaeTerrainMask(x: number, z: number, terrainY: number): number {
+  const config = SITE_FACILITIES.leangPettae;
+  const dx = x - config.position[0];
+  const dz = z - config.position[2];
+  const cosY = Math.cos(config.rotation[1]);
+  const sinY = Math.sin(config.rotation[1]);
+  const localX = (cosY * dx - sinY * dz) / config.scale[0];
+  const localZ = (sinY * dx + cosY * dz) / config.scale[2];
+
+  const caveDistance = distanceToLocalRect(localX, localZ, PETTAE_FLOOR_LOCAL_BOUNDS);
+  const caveWeight = 1 - smoothStep01(caveDistance / PETTAE_FLOOR_FALLOFF);
+  const caveFloorY = config.position[1] - 0.5 * config.scale[1];
+  let maskedY = THREE.MathUtils.lerp(terrainY, caveFloorY, caveWeight);
+
+  const entryDistance = distanceToLocalRect(localX, localZ, PETTAE_ENTRY_LOCAL_BOUNDS);
+  const entryWeight = 1 - smoothStep01(entryDistance / PETTAE_ENTRY_FALLOFF);
+  const entryProgress = smoothStep01(
+    (localZ - PETTAE_ENTRY_LOCAL_BOUNDS.minZ) /
+      (PETTAE_ENTRY_LOCAL_BOUNDS.maxZ - PETTAE_ENTRY_LOCAL_BOUNDS.minZ),
+  );
+  const entryTargetY = caveFloorY * (1 - entryProgress) + config.position[1] * entryProgress;
+  maskedY = THREE.MathUtils.lerp(maskedY, entryTargetY, entryWeight);
+
+  return maskedY;
+}
+
+/** Collects solid meshes from selected scene branches and caches final world bounds. */
+export function registerCollisionMeshes(
+  roots: THREE.Object3D[],
+  excludedMeshes: ReadonlySet<THREE.Object3D> = new Set(),
+): THREE.Mesh[] {
+  const registered = new Set<THREE.Mesh>();
+  for (const root of roots) {
+    root.updateMatrixWorld(true);
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh || excludedMeshes.has(mesh)) return;
+      if (mesh.userData.collisionIgnore || mesh.userData.walkableSurface) return;
+      if (Array.isArray(mesh.material) ? mesh.material.every((material) => !material.visible) : !mesh.material.visible) return;
+
+      for (let parent = mesh.parent; parent; parent = parent.parent) {
+        if (parent.userData.dynamicCollisionBounds) {
+          mesh.userData.dynamicCollisionBounds = true;
+          break;
+        }
+      }
+
+      mesh.updateWorldMatrix(true, false);
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      if (bounds.isEmpty()) return;
+
+      mesh.userData.collisionBounds = bounds;
+      mesh.userData.playerCollision = true;
+      registered.add(mesh);
+    });
+  }
+  return [...registered];
 }
 
 /**
@@ -47,7 +156,7 @@ export function resolvePlayerCollision(
   x: number,
   z: number,
   radius: number,
-  world: Pick<CollisionWorld, 'aabbs' | 'cylinders' | 'bounds'>,
+  world: Pick<CollisionWorld, 'aabbs' | 'cylinders' | 'bounds' | 'meshObstacles'>,
   playerY?: number,
 ): Vec2XZ {
   let px = x;
@@ -115,6 +224,54 @@ export function resolvePlayerCollision(
       }
     }
 
+    if (playerY !== undefined && world.meshObstacles?.length) {
+      // Sweep short horizontal rays around the capsule at torso and shoulder
+      // height. Ray hits use the real GLB triangles, so stair treads stay open
+      // while railings, sign panels, and cave walls block movement.
+      const heights = [0.25, 0.65, 1.1, 1.55];
+      const rayOrigin = new THREE.Vector3();
+      const horizontalCandidates = world.meshObstacles.filter((mesh) => {
+        let bounds = mesh.userData.collisionBounds as THREE.Box3 | undefined;
+        if (mesh.userData.dynamicCollisionBounds) {
+          mesh.updateWorldMatrix(true, false);
+          if (bounds) bounds.setFromObject(mesh);
+          else {
+            bounds = new THREE.Box3().setFromObject(mesh);
+            mesh.userData.collisionBounds = bounds;
+          }
+        }
+        return (
+          !bounds ||
+          (bounds.max.x >= px - radius &&
+            bounds.min.x <= px + radius &&
+            bounds.max.z >= pz - radius &&
+            bounds.min.z <= pz + radius)
+        );
+      });
+      for (const height of heights) {
+        const nearbyMeshes = horizontalCandidates.filter((mesh) => {
+          const bounds = mesh.userData.collisionBounds as THREE.Box3 | undefined;
+          return (
+            !bounds ||
+            (bounds.max.y >= playerY + height - 0.08 && bounds.min.y <= playerY + height + 0.08)
+          );
+        });
+        if (nearbyMeshes.length === 0) continue;
+        for (const direction of horizontalCollisionDirections) {
+          rayOrigin.set(px, playerY + height, pz);
+          meshCollisionRaycaster.set(rayOrigin, direction);
+          meshCollisionRaycaster.near = 0.015;
+          meshCollisionRaycaster.far = radius + 0.06;
+          const hit = meshCollisionRaycaster.intersectObjects(nearbyMeshes, true)[0];
+          if (!hit) continue;
+
+          const push = radius + 0.015 - hit.distance;
+          px -= direction.x * push;
+          pz -= direction.z * push;
+        }
+      }
+    }
+
     px = clampToRange(px, world.bounds.minX + radius, world.bounds.maxX - radius);
     pz = clampToRange(pz, world.bounds.minZ + radius, world.bounds.maxZ - radius);
   }
@@ -173,7 +330,7 @@ export function computeLeangLeangTerrainHeight(x: number, z: number): number {
 
   // Keep building & cave footprints flat so foundations sit seamlessly on ground
   let baseHeight = 0;
-  // Eastern karst foothill rises behind X > 38 (leaving Leang Pettae at X=31.5 level)
+  // Eastern karst foothill rises behind the Leang Pettae terrace.
   if (x > 38) {
     baseHeight += Math.min(18, (x - 38) * 0.55);
   }
@@ -187,13 +344,34 @@ export function computeLeangLeangTerrainHeight(x: number, z: number): number {
       Math.sin(x * 0.03 + z * 0.04) * 0.06) *
     clampToRange((Math.hypot(x, z) - 6) / 10, 0, 1);
 
-  return baseHeight + gentleLawn + riverDip;
+  const naturalHeight = baseHeight + gentleLawn + riverDip;
+
+  // Flat access terrace beneath the Leang Petta Kere stair flight. Its center
+  // matches the natural eastern foothill height, and the edges blend back into
+  // the karst slope so the stair base does not start on a hillside.
+  const terraceY = 1.68;
+  const terraceX = clampToRange(x, 31, 42);
+  const distanceToAccessStrip = Math.hypot(x - terraceX, z + 84);
+  if (distanceToAccessStrip <= 5.0) {
+    return applyLeangPettaeTerrainMask(x, z, terraceY);
+  }
+  if (distanceToAccessStrip < 8.0) {
+    const t = (distanceToAccessStrip - 5.0) / 3.0;
+    const smooth = t * t * (3 - 2 * t);
+    return applyLeangPettaeTerrainMask(
+      x,
+      z,
+      THREE.MathUtils.lerp(terraceY, naturalHeight, smooth),
+    );
+  }
+
+  return applyLeangPettaeTerrainMask(x, z, naturalHeight);
 }
 
 /**
  * Deterministic walkable ground elevation profile for Level 1 (Taman Arkeologi Leang-Leang).
- * Includes the arched wooden footbridge, Leang Petta Kere 15m cliff staircase & terrace,
- * Leang Pettae rocky terrace, and full river corridor.
+ * Includes the arched wooden footbridge, Leang Pettae rocky terrace, and river corridor.
+ * The Petta Kere GLB walkable meshes supply its stair and cave-floor elevations at runtime.
  */
 export function computeLevel1GroundHeight(x: number, z: number): number {
   // Flat compacted gravel footpath along x ≈ 0 near gate
@@ -208,34 +386,10 @@ export function computeLevel1GroundHeight(x: number, z: number): number {
     return 0.12 + Math.sin(u * Math.PI) * 0.85;
   }
 
-  // Follow the exact three-flight switchback centerline used by the visible stairs.
-  let nearestStairDistance = Infinity;
-  let stairElevation = 0;
-  for (let i = 0; i < PETTA_KERE_STAIR_PATH.length - 1; i++) {
-    const [x1, y1, z1] = PETTA_KERE_STAIR_PATH[i];
-    const [x2, y2, z2] = PETTA_KERE_STAIR_PATH[i + 1];
-    const dx = x2 - x1;
-    const dz = z2 - z1;
-    const lenSq = dx * dx + dz * dz;
-    const t = lenSq > 0 ? clampToRange(((x - x1) * dx + (z - z1) * dz) / lenSq, 0, 1) : 0;
-    const nearestX = x1 + dx * t;
-    const nearestZ = z1 + dz * t;
-    const distance = Math.hypot(x - nearestX, z - nearestZ);
-    if (distance < nearestStairDistance) {
-      nearestStairDistance = distance;
-      stairElevation = y1 + (y2 - y1) * t;
-    }
-  }
-  if (nearestStairDistance <= 1.25) return stairElevation;
-
-  // Leang Petta Kere cliff terrace & grotto interior floor (~14.8m elevation)
-  if (x > 39.0 && x <= 46.5 && z >= -87.8 && z <= -80.2) {
-    return 14.8;
-  }
-
-  // Leang Pettae front terrace & cave floor at ground level
-  if (Math.hypot(x - 31.5, z + 40.0) < 6.0) {
-    return 0.25;
+  // Leang Pettae front terrace & cave floor follow its configured layout.
+  const pettaePosition = SITE_FACILITIES.leangPettae.position;
+  if (Math.hypot(x - pettaePosition[0], z - pettaePosition[2]) < 6.0) {
+    return applyLeangPettaeTerrainMask(x, z, 0.25);
   }
 
   return computeLeangLeangTerrainHeight(x, z);
@@ -283,4 +437,128 @@ export function computeLevel3GroundHeight(x: number, z: number): number {
   }
 
   return 0;
+}
+
+/**
+ * Menyaring node dari model glTF Tangga Leang Pettakere menjadi
+ * permukaan yang bisa dipijak (walkable) dan penghalang fisik (obstacles),
+ * sekaligus menghitung world-space collisionBounds untuk optimasi raycasting.
+ */
+export function categorizeStairGltfNodes(root: THREE.Object3D): StairMeshGroups {
+  const walkableMeshes: THREE.Mesh[] = [];
+  const obstacleMeshes: THREE.Mesh[] = [];
+
+  // Pola nama node glTF yang berfungsi sebagai lantai / pijakan
+  const walkablePatterns = [
+    /^Anak_Tangga_/i,
+    /^Lantai_Platform_/i,
+    /^Pelat_Lantai_Mulut_Gua$/i,
+    /^Lantai_Gua_Segmen_/i,
+  ];
+
+  // Pola nama node glTF yang berfungsi sebagai penghalang tumbukan
+  const obstaclePatterns = [
+    /^Railing_/i,
+    /^Tiang_Utama_/i,
+    /^Balok_Horizontal_/i,
+    /^Bracing_Diagonal_/i,
+    /^Papan_Nama_/i,
+    /^Tiang_U_/i,
+    /^Papan_Biru/i,
+  ];
+
+  root.updateMatrixWorld(true);
+
+  root.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+
+    // Hitung bounding box & bounding sphere lokal serta world-space collisionBounds
+    child.geometry.computeBoundingBox();
+    child.geometry.computeBoundingSphere();
+
+    const worldBounds = new THREE.Box3().setFromObject(child);
+    child.userData.collisionBounds = worldBounds;
+
+    // Cek nama node itu sendiri maupun parent group-nya (misal: Papan_Nama_Leang_Pettakere)
+    const nodeName = child.name;
+    const parentName = child.parent?.name ?? '';
+
+    const isWalkable = walkablePatterns.some(
+      (regex) => regex.test(nodeName) || regex.test(parentName),
+    );
+
+    if (isWalkable) {
+      walkableMeshes.push(child);
+      return;
+    }
+
+    const isObstacle = obstaclePatterns.some(
+      (regex) => regex.test(nodeName) || regex.test(parentName),
+    );
+
+    if (isObstacle || !child.userData.collisionIgnore) {
+      obstacleMeshes.push(child);
+    }
+  });
+
+  return { walkableMeshes, obstacleMeshes };
+}
+
+const downRaycaster = new THREE.Raycaster();
+const downOrigin = new THREE.Vector3();
+const downDirection = new THREE.Vector3(0, -1, 0);
+
+/**
+ * Menghitung ketinggian permukaan tertinggi di bawah posisi pemain,
+ * menggabungkan kontur tanah level dengan anak tangga / platform glTF.
+ */
+export function resolveEffectiveGroundHeight(
+  x: number,
+  z: number,
+  currentPlayerY: number,
+  baseGroundY: number,
+  walkableMeshes?: THREE.Object3D[],
+  maxStepUp: number = 0.48,
+): number {
+  let highestY = baseGroundY;
+
+  if (!walkableMeshes || walkableMeshes.length === 0) {
+    return highestY;
+  }
+
+  // Filter cepat berdasarkan world-space bounds di sumbu XZ
+  const nearbyWalkables = walkableMeshes.filter((mesh) => {
+    const bounds = mesh.userData.collisionBounds as THREE.Box3 | undefined;
+    if (!bounds) return true;
+    return (
+      bounds.max.x >= x - 0.1 &&
+      bounds.min.x <= x + 0.1 &&
+      bounds.max.z >= z - 0.1 &&
+      bounds.min.z <= z + 0.1
+    );
+  });
+
+  if (nearbyWalkables.length === 0) {
+    return highestY;
+  }
+
+  // Tembakkan sinar dari atas pinggang pemain ke bawah agar tidak menembus lantai platform atas
+  const rayStartY = currentPlayerY + maxStepUp + 0.2;
+  downOrigin.set(x, rayStartY, z);
+
+  downRaycaster.set(downOrigin, downDirection);
+  downRaycaster.near = 0;
+  downRaycaster.far = rayStartY - baseGroundY + 1.0;
+
+  const hits = downRaycaster.intersectObjects(nearbyWalkables, false);
+
+  for (let i = 0; i < hits.length; i++) {
+    const hitY = hits[i].point.y;
+    // Hanya izinkan naik jika selisih tinggi masih dalam batas langkah wajar (maxStepUp)
+    if (hitY <= currentPlayerY + maxStepUp && hitY > highestY) {
+      highestY = hitY;
+    }
+  }
+
+  return highestY;
 }

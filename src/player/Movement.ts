@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resolvePlayerCollision, type CollisionWorld } from './Collision';
+import { resolveEffectiveGroundHeight, resolvePlayerCollision, type CollisionWorld } from './Collision';
 
 export interface MovementInput {
   forward: boolean;
@@ -14,7 +14,7 @@ export interface MovementInput {
 export class MovementSystem {
   public readonly walkSpeed = 4.6;
   public readonly sprintSpeed = 7.4;
-  public readonly playerRadius = 0.46;
+  public readonly playerRadius = 0.34;
   public verticalVelocity = 0;
   public distanceTraveled = 0;
   public stepAccumulator = 0;
@@ -34,6 +34,7 @@ export class MovementSystem {
 
     let moved = false;
     let speedRatio = 0;
+    let groundProbeY = position.y;
 
     if (moveZ !== 0 || moveX !== 0) {
       const len = Math.hypot(moveX, moveZ);
@@ -54,20 +55,42 @@ export class MovementSystem {
 
       this.moveVec.set(worldX, 0, worldZ).multiplyScalar(speed * dt * inputStrength);
 
-      const resolved = resolvePlayerCollision(
-        position.x + this.moveVec.x,
-        position.z + this.moveVec.z,
-        this.playerRadius,
-        world,
-        position.y,
-      );
+      const moveDistance = this.moveVec.length();
+      const substeps = Math.max(1, Math.ceil(moveDistance / 0.16));
+      const stepX = this.moveVec.x / substeps;
+      const stepZ = this.moveVec.z / substeps;
+      let resolvedX = position.x;
+      let resolvedZ = position.z;
+      for (let step = 0; step < substeps; step++) {
+        const resolved = resolvePlayerCollision(
+          resolvedX + stepX,
+          resolvedZ + stepZ,
+          this.playerRadius,
+          world,
+          groundProbeY,
+        );
+        resolvedX = resolved.x;
+        resolvedZ = resolved.z;
 
-      const dx = resolved.x - position.x;
-      const dz = resolved.z - position.z;
+        // Probe each short movement segment so a low frame rate cannot skip
+        // several walkable stair treads before the vertical solver runs.
+        const segmentBase = world.getGroundHeight(resolvedX, resolvedZ, groundProbeY);
+        const segmentGround = resolveEffectiveGroundHeight(
+          resolvedX,
+          resolvedZ,
+          groundProbeY,
+          segmentBase,
+          world.walkableMeshes,
+        );
+        if (segmentGround <= groundProbeY + 0.48) groundProbeY = Math.max(groundProbeY, segmentGround);
+      }
+
+      const dx = resolvedX - position.x;
+      const dz = resolvedZ - position.z;
       const stepDist = Math.hypot(dx, dz);
 
-      position.x = resolved.x;
-      position.z = resolved.z;
+      position.x = resolvedX;
+      position.z = resolvedZ;
 
       this.distanceTraveled += stepDist;
       this.stepAccumulator += stepDist;
@@ -75,7 +98,14 @@ export class MovementSystem {
     }
 
     // Simple gravity & floor snapping
-    const targetGround = world.getGroundHeight(position.x, position.z);
+    const baseGroundY = world.getGroundHeight(position.x, position.z, position.y);
+    const targetGround = resolveEffectiveGroundHeight(
+      position.x,
+      position.z,
+      Math.max(position.y, baseGroundY, groundProbeY),
+      baseGroundY,
+      world.walkableMeshes,
+    );
     if (position.y > targetGround + 0.01) {
       this.verticalVelocity -= 18 * dt;
       position.y += this.verticalVelocity * dt;

@@ -13,7 +13,7 @@ import {
   createTropicalTree,
 } from '../engine/Environment';
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
-import { computeLevel2GroundHeight, type CylinderCollider } from '../player/Collision';
+import { computeLevel2GroundHeight, registerCollisionMeshes, type CylinderCollider } from '../player/Collision';
 import { createInvisibleHitbox, disposeObjectTree, type BuiltLevel, type LevelBuildContext } from './LevelTypes';
 
 export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
@@ -146,6 +146,7 @@ export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
   if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
   boulderMesh.computeBoundingSphere();
   root.add(boulderMesh);
+  obstacleMeshes.push(boulderMesh);
 
   // Tropical trees & palms
   const trees: Array<[number, number, number]> = [
@@ -571,16 +572,20 @@ export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
     },
   });
 
+  root.updateMatrixWorld(true);
+  const meshObstacles = registerCollisionMeshes(obstacleMeshes);
+
   return {
     levelId: 2,
     root,
     collisionWorld: {
       aabbs: [],
       cylinders,
+      meshObstacles,
       bounds: { minX: -24, maxX: 24, minZ: -26, maxZ: 30 },
       getGroundHeight: computeLevel2GroundHeight,
     },
-    cameraObstacleMeshes: obstacleMeshes,
+    cameraObstacleMeshes: meshObstacles,
     caveZones: [
       { id: 'l2_east_grotto', x: 9.6, z: -4.5, innerRadius: 2.6, outerRadius: 6.8 },
       { id: 'l2_west_hidden_cleft', x: -11.4, z: -7.2, innerRadius: 2.2, outerRadius: 5.5 },

@@ -30,7 +30,14 @@ export class SiteLayout {
     const colliders: AABBCollider[] = [];
 
     for (const fac of Object.values(SITE_FACILITIES)) {
-      if (fac.category === 'facility' && fac.dimensions && fac.id !== 'facility_buildings') {
+      if (
+        fac.category === 'facility' &&
+        fac.dimensions &&
+        fac.id !== 'facility_buildings' &&
+        fac.id !== 'bola_toana' &&
+        fac.id !== 'bola_leppangeng' &&
+        fac.id !== 'information_center'
+      ) {
         const [w, h, d] = fac.dimensions;
         const [x, y, z] = fac.position;
         const rotY = Math.abs(fac.rotation[1]);

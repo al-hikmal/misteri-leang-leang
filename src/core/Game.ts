@@ -124,6 +124,9 @@ export class Game {
     this.cameraManager.camera.add(this.audio.listener);
 
     this.interaction = new InteractionSystem();
+    this.interaction.attachPointer(this.rendererManager.renderer.domElement, (entry) => {
+      if (this.phase === 'playing') this.inspectById(entry.id);
+    });
     this.player = new PlayerController(this.rendererManager.renderer.domElement, this.materials, {
       onInteract: () => this.triggerInteraction(),
       onToggleFlashlight: () => this.toggleFlashlight(),
@@ -902,6 +905,14 @@ export class Game {
       }
     }
 
+    if (id === 'leang_pettae_gate') {
+      this.audio.playInteractChime();
+      this.closeInspection(true);
+      entry?.onTrigger?.();
+      this.showToast('Gerbang pelindung Leang Pettae digerakkan.');
+      return;
+    }
+
     // 2. Open progressive multi-stage puzzle if assigned
     if (payload.puzzleId) {
       this.openPuzzle(payload.puzzleId);
@@ -1253,6 +1264,7 @@ export class Game {
     this.dustParticles.dispose();
     this.lighting.dispose();
     this.player.dispose();
+    this.interaction.detachPointer();
     disposeEnvironmentMaterials(this.materials);
     this.audio.dispose();
     this.textureManager.dispose();

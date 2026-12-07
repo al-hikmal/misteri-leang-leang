@@ -14,6 +14,7 @@
  */
 
 import * as THREE from 'three';
+import { getSiteGroundHeight } from './SiteTerrain';
 
 export class VisitorPaths {
   public group: THREE.Group;
@@ -33,13 +34,12 @@ export class VisitorPaths {
       [
         new THREE.Vector3(0, 0.04, 26),
         new THREE.Vector3(0, 0.04, 10),
-        new THREE.Vector3(0, 0.04, 0),
-        new THREE.Vector3(0, 0.04, -8),
+        new THREE.Vector3(0, 0.04, 5.1),
       ],
 
       // 2. Courtyard east to Bola Leppangeng (A)
       [
-        new THREE.Vector3(0, 0.04, -8),
+        new THREE.Vector3(0, 0.04, -5.8),
         new THREE.Vector3(4, 0.04, -8),
         new THREE.Vector3(8, 0.04, -7),
         new THREE.Vector3(10, 0.04, -7),
@@ -47,7 +47,7 @@ export class VisitorPaths {
 
       // 3. Courtyard northwest to Pusat Informasi (B)
       [
-        new THREE.Vector3(0, 0.04, -8),
+        new THREE.Vector3(0, 0.04, -5.8),
         new THREE.Vector3(-8, 0.04, -15),
         new THREE.Vector3(-12, 0.04, -21),
         new THREE.Vector3(-14, 0.04, -26),
@@ -95,6 +95,9 @@ export class VisitorPaths {
         new THREE.Vector3(23, 0.04, -72),
         new THREE.Vector3(23, 0.04, -78),
         new THREE.Vector3(23, 0.04, -84),
+        new THREE.Vector3(28, 0.04, -85),
+        new THREE.Vector3(34, 0.04, -88),
+        new THREE.Vector3(40, 0.04, -91),
       ],
     ];
 
@@ -123,7 +126,7 @@ export class VisitorPaths {
           const tilePoint = curve.getPointAt(tileT);
           const sideOffset = (row - (rows - 1) / 2) * 0.41;
           tilePoint.addScaledVector(side, sideOffset);
-          tilePoint.y = 0.055;
+          tilePoint.y = getSiteGroundHeight(tilePoint.x, tilePoint.z) + 0.055;
           tileMatrices.push(new THREE.Matrix4().compose(tilePoint, rotation, new THREE.Vector3(1, 1, 1)));
         }
       }
@@ -140,22 +143,25 @@ export class VisitorPaths {
     // This is an accessibility aid in the simulation, kept low-profile so it does not
     // create a trip hazard or imply a separate road through the archaeological zone.
     const tactileMat = new THREE.MeshStandardMaterial({ color: 0xb5a276, roughness: 0.94 });
-    const tactileRoute = [
-      [0, 26], [0, 10], [0, -8], [-10, -15], [-22, -26], [-28, -38], [-31, -48],
+    const tactileRoutes = [
+      [[0, 26], [0, 10], [0, 5.1]],
+      [[0, -5.8], [-8, -15], [-22, -26], [-28, -38], [-31, -48]],
     ] as const;
-    for (let i = 0; i < tactileRoute.length - 1; i++) {
-      const [x1, z1] = tactileRoute[i];
-      const [x2, z2] = tactileRoute[i + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const length = Math.hypot(dx, dz);
-      const count = Math.max(1, Math.floor(length / 0.18));
-      for (let n = 0; n < count; n++) {
-        const t = (n + 0.5) / count;
-        const tile = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.025, 0.055), tactileMat);
-        tile.position.set(x1 + dx * t, 0.105, z1 + dz * t);
-        tile.rotation.y = Math.atan2(dx, dz);
-        this.group.add(tile);
+    for (const tactileRoute of tactileRoutes) {
+      for (let i = 0; i < tactileRoute.length - 1; i++) {
+        const [x1, z1] = tactileRoute[i];
+        const [x2, z2] = tactileRoute[i + 1];
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const length = Math.hypot(dx, dz);
+        const count = Math.max(1, Math.floor(length / 0.18));
+        for (let n = 0; n < count; n++) {
+          const t = (n + 0.5) / count;
+          const tile = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.025, 0.055), tactileMat);
+          tile.position.set(x1 + dx * t, 0.105, z1 + dz * t);
+          tile.rotation.y = Math.atan2(dx, dz);
+          this.group.add(tile);
+        }
       }
     }
   }

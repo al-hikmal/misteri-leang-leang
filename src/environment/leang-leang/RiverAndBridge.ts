@@ -17,6 +17,7 @@ import { RIVER_SPLINE_POINTS, SITE_FACILITIES } from './SiteLayoutConfig';
 export class RiverAndBridge {
   public group: THREE.Group;
   public obstacleMeshes: THREE.Object3D[] = [];
+  public walkableMeshes: THREE.Mesh[] = [];
 
   constructor(
     private mats: EnvironmentMaterials,
@@ -178,6 +179,8 @@ export class RiverAndBridge {
       plank.rotation.x = -slope;
       plank.castShadow = true;
       plank.receiveShadow = true;
+      plank.userData.walkableSurface = true;
+      this.walkableMeshes.push(plank);
       bridgeGroup.add(plank);
     }
 
@@ -211,10 +214,14 @@ export class RiverAndBridge {
     const leftAbutment = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.6, 2.0), rampMat);
     leftAbutment.position.set(0, -0.1, -length / 2 - 0.8);
     leftAbutment.receiveShadow = true;
+    leftAbutment.userData.walkableSurface = true;
+    this.walkableMeshes.push(leftAbutment);
 
     const rightAbutment = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.6, 2.0), rampMat);
     rightAbutment.position.set(0, -0.1, length / 2 + 0.8);
     rightAbutment.receiveShadow = true;
+    rightAbutment.userData.walkableSurface = true;
+    this.walkableMeshes.push(rightAbutment);
 
     bridgeGroup.add(leftAbutment, rightAbutment);
 
