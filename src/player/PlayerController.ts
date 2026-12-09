@@ -1,15 +1,21 @@
 import * as THREE from 'three';
-import { createArchaeologistAvatar, type EnvironmentMaterials } from '../engine/Environment';
-import { disposeObjectTree } from '../levels/LevelTypes';
 import type { CollisionWorld } from './Collision';
 import { MovementSystem, type MovementInput } from './Movement';
+import { PlayerAvatar, type PlayerAnimationState } from './PlayerAvatar';
+
+const CHARACTER_ANIMATION_MAP = {
+  idle: 'Idle',
+  walking: 'NlaTrack.003',
+  running: 'NlaTrack.004',
+  stairs: 'NlaTrack.005',
+} as const satisfies Record<PlayerAnimationState, string>;
 
 export interface PlayerActionsCallbacks {
   onInteract: () => void;
   onToggleFlashlight: () => void;
   onRechargeFlashlight: () => void;
   onUseHint: () => void;
-  onToggleResearch: () => void;
+  onToggleNavigation: () => void;
   onToggleInventory: () => void;
   onToggleJournal: () => void;
   onToggleMap: () => void;
@@ -24,10 +30,12 @@ export class PlayerController {
   public yaw = 0;
   public pitch = -0.03;
   public readonly movement = new MovementSystem();
+  private avatarYaw = 0;
   private touchMoveX = 0;
   private touchMoveZ = 0;
+  private stairsAnimationHold = 0;
 
-  public readonly avatar: ReturnType<typeof createArchaeologistAvatar>;
+  public readonly avatar: PlayerAvatar;
   private keys = new Set<string>();
   private draggingLook = false;
   private lastMouseX = 0;
@@ -45,11 +53,9 @@ export class PlayerController {
 
   constructor(
     private domElement: HTMLElement,
-    mats: EnvironmentMaterials,
     private callbacks: PlayerActionsCallbacks,
   ) {
-    this.avatar = createArchaeologistAvatar(mats);
-    this.avatar.root.visible = false;
+    this.avatar = new PlayerAvatar(CHARACTER_ANIMATION_MAP);
 
     this.onKeyDownBound = (e) => this.handleKeyDown(e);
     this.onKeyUpBound = (e) => this.handleKeyUp(e);
@@ -76,9 +82,10 @@ export class PlayerController {
   public setSpawn(x: number, y: number, z: number, yaw: number): void {
     this.position.set(x, y, z);
     this.yaw = yaw;
+    this.avatarYaw = yaw;
     this.pitch = -0.04;
     this.avatar.root.position.copy(this.position);
-    this.avatar.root.rotation.y = this.yaw;
+    this.avatar.root.rotation.y = this.avatarYaw;
   }
 
   public requestPointerLock(): void {
@@ -149,7 +156,7 @@ export class PlayerController {
       else if (code === 'KeyF') this.callbacks.onToggleFlashlight();
       else if (code === 'KeyR') this.callbacks.onRechargeFlashlight();
       else if (code === 'KeyH') this.callbacks.onUseHint();
-      else if (code === 'KeyN') this.callbacks.onToggleResearch();
+      else if (code === 'KeyN') this.callbacks.onToggleNavigation();
       else if (code === 'KeyI') this.callbacks.onToggleInventory();
       else if (code === 'KeyJ') this.callbacks.onToggleJournal();
       else if (code === 'KeyM') this.callbacks.onToggleMap();
@@ -207,6 +214,8 @@ export class PlayerController {
     this.avatar.root.visible = showAvatar;
 
     if (!this.inputActive) {
+      this.syncAvatarTransform();
+      this.avatar.update(dt, 'idle');
       return { headBobY: 0 };
     }
 
@@ -229,19 +238,39 @@ export class PlayerController {
       this.callbacks.onFootstep();
     }
 
-    // Update 3rd-person avatar transform & distance-synced limb swing
-    this.avatar.root.position.copy(this.position);
-    this.avatar.root.rotation.y = this.yaw;
-
-    const swing = result.moved ? Math.sin(this.movement.distanceTraveled * 2.4) * 0.55 : 0;
-    const dampAlpha = 1 - Math.exp(-14 * dt);
-    this.avatar.leftLeg.rotation.x = THREE.MathUtils.lerp(this.avatar.leftLeg.rotation.x, swing, dampAlpha);
-    this.avatar.rightLeg.rotation.x = THREE.MathUtils.lerp(this.avatar.rightLeg.rotation.x, -swing, dampAlpha);
-    this.avatar.leftArm.rotation.x = THREE.MathUtils.lerp(this.avatar.leftArm.rotation.x, -swing * 0.75, dampAlpha);
-    this.avatar.rightArm.rotation.x = THREE.MathUtils.lerp(this.avatar.rightArm.rotation.x, swing * 0.75, dampAlpha);
+    if (result.direction) {
+      // The model's +Z-facing rest pose is corrected by the avatar's PI pivot.
+      // Keep player.yaw exclusively for the camera and navigation compass.
+      const targetAvatarYaw = Math.atan2(-result.direction.x, -result.direction.z);
+      const shortestDelta = Math.atan2(
+        Math.sin(targetAvatarYaw - this.avatarYaw),
+        Math.cos(targetAvatarYaw - this.avatarYaw),
+      );
+      const turnAlpha = 1 - Math.exp(-12 * dt);
+      this.avatarYaw = Math.atan2(
+        Math.sin(this.avatarYaw + shortestDelta * turnAlpha),
+        Math.cos(this.avatarYaw + shortestDelta * turnAlpha),
+      );
+    }
+    this.syncAvatarTransform();
+    this.stairsAnimationHold = result.stairs ? 0.22 : Math.max(0, this.stairsAnimationHold - dt);
+    const isSprinting = input.sprint && sprintAllowed;
+    const animationState: PlayerAnimationState = !result.moved
+      ? 'idle'
+      : this.stairsAnimationHold > 0
+        ? 'stairs'
+        : isSprinting
+          ? 'running'
+          : 'walking';
+    this.avatar.update(dt, animationState);
 
     const headBobY = result.moved ? Math.sin(this.movement.distanceTraveled * 4.8) * 0.035 : 0;
     return { headBobY };
+  }
+
+  private syncAvatarTransform(): void {
+    this.avatar.root.position.copy(this.position);
+    this.avatar.root.rotation.y = this.avatarYaw;
   }
 
   public dispose(): void {
@@ -253,7 +282,7 @@ export class PlayerController {
     document.removeEventListener('pointerlockchange', this.onPointerLockChangeBound);
     window.removeEventListener('blur', this.onBlurBound);
     document.removeEventListener('visibilitychange', this.onBlurBound);
-    disposeObjectTree(this.avatar.root);
+    this.avatar.dispose();
   }
 }
 

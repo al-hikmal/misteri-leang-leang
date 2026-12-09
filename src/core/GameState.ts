@@ -21,6 +21,8 @@ export type ResolutionOption = '1280x720' | '1920x1080' | '2560x1440';
 export type RenderScaleOption = 0.5 | 0.75 | 1.0 | 1.25;
 
 export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
+export type StoryEnding = 'guardian' | 'escape' | 'karst_wrath';
+export type FinalDecision = 'seal' | 'escape' | 'take_relic' | null;
 
 export type ShadowQualityTier = 'low' | 'medium' | 'high';
 
@@ -120,6 +122,23 @@ export interface LevelClearRecord {
 }
 
 export interface GameStateData {
+  currentAct: 1 | 2 | 3 | 4 | 5;
+  completedObjectives: string[];
+  collectedStoryItems: string[];
+  discoveredClues: string[];
+  scannedSymbols: string[];
+  litTorchIds: string[];
+  activatedEnvironmentalMechanisms: string[];
+  rescuedProfessor: boolean;
+  collectedHistoryFragments: string[];
+  altarSealed: boolean;
+  ritualSequenceCorrect: boolean;
+  relicTaken: boolean;
+  finalDecision: FinalDecision;
+  endingType: StoryEnding | null;
+  gameCompleted: boolean;
+  hasResearchPermit: boolean;
+  stealthAlert: number;
   currentLevel: number;
   highestUnlockedLevel: number;
   currentDifficulty: DifficultyId;
@@ -127,6 +146,7 @@ export interface GameStateData {
   deviceMode: DeviceMode;
   collectedFragments: string[]; // 'JEJAK' | 'KEHIDUPAN' | 'KETERAMPILAN' | 'AMANAH'
   collectedResearchItems: string[];
+  collectedFyiIds: string[];
   collectedSampleIds: string[];
   analyzedSampleIds: string[];
   collectedArtifactIds: string[];
@@ -158,6 +178,7 @@ export interface GameStateData {
   hasMap: boolean;
   gateUnlocked: boolean;
   inspectedCount: number;
+  navigationEnabled: boolean;
 }
 
 export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
@@ -175,7 +196,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     scoreMultiplier: 1.0,
     maxPuzzleMistakes: 99,
     puzzleStageCountBonus: 0,
-    requiredLevel1Boards: 2,
+    requiredLevel1Boards: 0,
     requiredLevel1Analyses: 1,
     requiredLevel2Stations: 3,
     requiredLevel2Analyses: 2,
@@ -198,7 +219,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     scoreMultiplier: 1.35,
     maxPuzzleMistakes: 4,
     puzzleStageCountBonus: 1,
-    requiredLevel1Boards: 3,
+    requiredLevel1Boards: 0,
     requiredLevel1Analyses: 2,
     requiredLevel2Stations: 4,
     requiredLevel2Analyses: 3,
@@ -221,7 +242,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     scoreMultiplier: 1.75,
     maxPuzzleMistakes: 3,
     puzzleStageCountBonus: 1,
-    requiredLevel1Boards: 3,
+    requiredLevel1Boards: 0,
     requiredLevel1Analyses: 3,
     requiredLevel2Stations: 5,
     requiredLevel2Analyses: 4,
@@ -244,7 +265,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     scoreMultiplier: 2.25,
     maxPuzzleMistakes: 2,
     puzzleStageCountBonus: 2,
-    requiredLevel1Boards: 3,
+    requiredLevel1Boards: 0,
     requiredLevel1Analyses: 3,
     requiredLevel2Stations: 5,
     requiredLevel2Analyses: 5,
@@ -401,9 +422,9 @@ export const LEVEL_METADATA: LevelMetadata[] = [
   {
     id: 0,
     code: 'LEVEL 0',
-    title: 'Prologue: The Forgotten Journal',
-    subtitle: 'Ruang Penelitian Arkeologi',
-    locationLabel: 'Ruang Studi Makassar (Fiksi)',
+    title: 'Panggilan dari Karst',
+    subtitle: 'Tenda penelitian Profesor Hadi dan pos penjagaan',
+    locationLabel: 'Tenda penelitian Leang-Leang, Maros',
     isFictional: true,
     playableInCurrentBuild: true,
     sprintAllowed: false,
@@ -411,21 +432,21 @@ export const LEVEL_METADATA: LevelMetadata[] = [
   },
   {
     id: 1,
-    code: 'LEVEL 1',
-    title: 'Gate of Leang-Leang',
-    subtitle: 'Pintu Masuk Taman Prasejarah',
-    locationLabel: 'Taman Prasejarah Leang-Leang, Maros',
+    code: 'BABAK 2',
+    title: 'Jejak di Dinding Prasejarah',
+    subtitle: 'Lukisan, Cap Tangan Merah, dan kamera Profesor Hadi',
+    locationLabel: 'Leang Pettae, Maros',
     isFictional: false,
     playableInCurrentBuild: true,
     sprintAllowed: true,
-    spawnPosition: { x: 0, y: 0, z: 24, yaw: 0 },
+    spawnPosition: { x: 0, y: 0, z: 6, yaw: 0 },
   },
   {
     id: 2,
-    code: 'LEVEL 2',
-    title: 'The Karst Expedition',
-    subtitle: 'Jalur Karst & Persawahan Maros',
-    locationLabel: 'Lembah Karst Maros-Pangkep',
+    code: 'BABAK 3',
+    title: 'Labirin Sungai Bawah Tanah',
+    subtitle: 'Obor damar, gema stalaktit, dan visi Toala',
+    locationLabel: 'Leang Pettakere, Maros',
     isFictional: false,
     playableInCurrentBuild: true,
     sprintAllowed: true,
@@ -433,15 +454,16 @@ export const LEVEL_METADATA: LevelMetadata[] = [
   },
   {
     id: 3,
-    code: 'LEVEL 3',
-    title: 'The Lost Archive',
-    subtitle: 'Sanctum Bawah Karst & Amanah Warisan (Endgame)',
-    locationLabel: 'Ruang Arsip Bawah Karst Maros (Fiksi Terinspirasi Situs)',
-    isFictional: true,
+    code: 'BABAK 4',
+    title: 'Ruang Altar',
+    subtitle: 'Selamatkan Profesor Hadi dari sindikat Kalingga',
+    locationLabel: 'Ruang altar bawah tanah (fiksi)',
+    isFictional: false,
     playableInCurrentBuild: true,
     sprintAllowed: true,
-    spawnPosition: { x: 0, y: 0, z: 20, yaw: 0 },
+    spawnPosition: { x: 0, y: 0, z: 5, yaw: 0 },
   },
+  { id: 4, code: 'BABAK 5', title: 'Nasib Relik Toala', subtitle: 'Keputusan Tari menentukan akhir ekspedisi', locationLabel: 'Jantung bukit karst (fiksi)', isFictional: true, playableInCurrentBuild: true, sprintAllowed: false, spawnPosition: { x: 0, y: 0, z: 4, yaw: 0 } },
 ];
 
 export function createDefaultGraphicsSettings(preset: GraphicsPreset = 'balanced'): GraphicsSettings {
@@ -463,18 +485,36 @@ export function createDefaultAudioSettings(): AudioSettings {
 
 export function createInitialGameState(
   difficulty: DifficultyId = 'explorer',
-  levelId = 1,
+  levelId = 0,
 ): GameStateData {
   const diffCfg = getDifficultyConfig(difficulty);
   const meta = LEVEL_METADATA.find((l) => l.id === levelId) ?? LEVEL_METADATA[1];
   return {
+    currentAct: levelId === 0 ? 1 : levelId === 1 ? 2 : levelId === 2 ? 3 : levelId === 3 ? 4 : 5,
+    completedObjectives: [],
+    collectedStoryItems: [],
+    discoveredClues: [],
+    scannedSymbols: [],
+    litTorchIds: [],
+    activatedEnvironmentalMechanisms: [],
+    rescuedProfessor: false,
+    collectedHistoryFragments: [],
+    altarSealed: false,
+    ritualSequenceCorrect: false,
+    relicTaken: false,
+    finalDecision: null,
+    endingType: null,
+    gameCompleted: false,
+    hasResearchPermit: false,
+    stealthAlert: 0,
     currentLevel: levelId,
-    highestUnlockedLevel: Math.max(1, levelId),
+    highestUnlockedLevel: Math.max(0, levelId),
     currentDifficulty: difficulty,
     cameraMode: 'firstPerson',
     deviceMode: 'auto',
     collectedFragments: levelId >= 3 ? ['JEJAK'] : [],
     collectedResearchItems: [],
+    collectedFyiIds: [],
     collectedSampleIds: [],
     analyzedSampleIds: [],
     collectedArtifactIds: [],
@@ -502,32 +542,22 @@ export function createInitialGameState(
         acquiredAtLevel: levelId,
         iconKey: 'flashlight',
       },
-      {
-        id: 'researcher_notebook',
-        name: 'Buku Catatan & Alat Analisis',
-        category: 'document',
-        description:
-          'Catatan lapangan serta instrumen verifikasi sampel dan artefak arkeologi. Tekan J untuk Jurnal, N untuk Panel Riset & Artefak.',
-        acquiredAtLevel: levelId,
-        iconKey: 'journal',
-      },
     ],
     journalEntries: [
       {
-        id: 'intro_leang_leang',
-        title: 'Ekspedisi Awal: Taman Prasejarah Leang-Leang',
-        classification: 'Fakta Arkeologi Terverifikasi',
-        levelId: 1,
-        summary: 'Kawasan karst Maros-Pangkep menyimpan salah satu jejak seni cadas tertua di dunia.',
-        detail:
-          'Taman Prasejarah Leang-Leang terletak di Kabupaten Maros, Sulawesi Selatan, di tengah bentang alam menara karst kapur. Situs seperti Leang Pettae dan Leang Pettakere terkenal karena lukisan cadas prasejarah berupa cap tangan (hand stencil) berpigmen oker merah dan figur fauna endemik.',
-        discoveredAt: 'Awal Ekspedisi',
+        id: 'story_hadi_missing',
+        title: 'Catatan Ekspedisi Tari',
+        classification: 'Catatan Ekspedisi (Fiksi)',
+        levelId,
+        summary: 'Profesor Hadi menghilang setelah menyelidiki ceruk gua yang tertutup longsoran kecil.',
+        detail: 'Tari tiba di tenda penelitian yang kosong. Jejak terakhir Profesor Hadi mengarah pada Cap Tangan Merah di dinding karst.',
+        discoveredAt: 'Babak 1',
       },
     ],
     playerPosition: { ...meta.spawnPosition },
     score: 0,
     playTime: 0,
-    flashlightOn: levelId === 3,
+    flashlightOn: levelId >= 2,
     flashlightBattery: 100,
     completedQuests: [],
     unlockedAchievements: ['first_expedition'],
@@ -536,6 +566,7 @@ export function createInitialGameState(
     hasMap: levelId > 1,
     gateUnlocked: levelId > 1,
     inspectedCount: 0,
+    navigationEnabled: true,
   };
 }
 

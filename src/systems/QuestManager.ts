@@ -1,5 +1,6 @@
 import { getDifficultyConfig, type GameStateData, type QuestObjective } from '../core/GameState';
 import { getRequiredAnalysisTarget } from './ResearchSystem';
+import { getStoryObjectives } from './StoryProgression';
 
 export interface ObjectiveValidationResult {
   valid: boolean;
@@ -7,9 +8,8 @@ export interface ObjectiveValidationResult {
 }
 
 export function countLevel1BoardsDone(state: GameStateData): number {
-  return ['l1_board_welcome', 'l1_board_rockart', 'l1_board_karst'].filter((id) =>
-    state.collectedResearchItems.includes(id),
-  ).length;
+  void state;
+  return 0;
 }
 
 export function countLevel1AnalysesDone(state: GameStateData): number {
@@ -162,163 +162,11 @@ export function validateObjectivePrerequisites(
 }
 
 export function getActiveLevelQuests(state: GameStateData): QuestObjective[] {
-  const cfg = getDifficultyConfig(state.currentDifficulty);
-  const done = new Set(state.completedQuests);
-
-  if (state.currentLevel === 0) {
-    const l0Analyzed = state.analyzedSampleIds.filter((id) => id.startsWith('sample_l0_')).length;
-    return [
-      {
-        id: 'l0_inspect_journal',
-        levelId: 0,
-        title: 'Periksa Jurnal Penelitian Lama (1987) di atas meja studi',
-        completed: state.collectedResearchItems.includes('l0_journal') || done.has('l0_inspect_journal'),
-      },
-      {
-        id: 'l0_inspect_photo',
-        levelId: 0,
-        title: 'Amati Foto Arsip & Peta Awal Maros di atas meja',
-        completed: state.collectedResearchItems.includes('l0_photo_map') || done.has('l0_inspect_photo'),
-      },
-      {
-        id: 'l0_analyze_sample',
-        levelId: 0,
-        title: `Verifikasi sampel catatan di Panel Riset [N] (${Math.min(1, l0Analyzed)}/1)`,
-        completed: l0Analyzed >= 1,
-      },
-      {
-        id: 'l0_solve_cipher',
-        levelId: 0,
-        title: 'Pecahkan Peti Sandi Meja Penelitian',
-        completed: state.solvedPuzzleIds.includes('puzzle_l0_desk_cipher'),
-      },
-      {
-        id: 'l0_depart',
-        levelId: 0,
-        title: 'Buka pintu keberangkatan menuju Taman Prasejarah Leang-Leang',
-        completed: done.has('l0_depart'),
-      },
-    ];
-  }
-
-  if (state.currentLevel === 1) {
-    const boardsDone = countLevel1BoardsDone(state);
-    const darkDone = state.collectedResearchItems.includes('l1_dark_carving');
-    const l1Analyses = countLevel1AnalysesDone(state);
-    const reqAnalysis = getRequiredAnalysisTarget(1, state.currentDifficulty);
-
-    return [
-      {
-        id: 'l1_read_board',
-        levelId: 1,
-        title: `Pelajari Papan Informasi Situs (${Math.min(boardsDone, cfg.requiredLevel1Boards)}/${cfg.requiredLevel1Boards})`,
-        completed: boardsDone >= cfg.requiredLevel1Boards,
-      },
-      {
-        id: 'l1_dark_carving',
-        levelId: 1,
-        title: 'Gunakan Senter [F] untuk menyingkap Inskripsi Ceruk Gelap (sisi barat)',
-        completed: darkDone,
-      },
-      {
-        id: 'l1_collect_map',
-        levelId: 1,
-        title: 'Ambil Peta Penelitian Maros-Pangkep di Pos Penjaga',
-        completed: state.hasMap,
-      },
-      {
-        id: 'l1_analyze_data',
-        levelId: 1,
-        title: `Verifikasi sampel lapangan di Panel Riset [N] (${Math.min(l1Analyses, reqAnalysis)}/${reqAnalysis})`,
-        completed: l1Analyses >= reqAnalysis,
-      },
-      {
-        id: 'l1_gate_puzzle',
-        levelId: 1,
-        title: 'Pecahkan Prasasti Segel Gerbang Leang-Leang',
-        completed: state.solvedPuzzleIds.includes('puzzle_l1_gate_seal'),
-      },
-      {
-        id: 'l1_pass_gate',
-        levelId: 1,
-        title: 'Masuki Gerbang Leang-Leang menuju Lembah Karst',
-        completed: done.has('l1_pass_gate'),
-      },
-    ];
-  }
-
-  if (state.currentLevel === 2) {
-    const stationsDone = countLevel2StationsDone(state);
-    const l2Analyses = countLevel2AnalysesDone(state);
-    const reqL2Analysis = getRequiredAnalysisTarget(2, state.currentDifficulty);
-
-    return [
-      {
-        id: 'l2_scan_karst',
-        levelId: 2,
-        title: `Pindai Titik Penelitian Lembah Karst (${Math.min(stationsDone, cfg.requiredLevel2Stations)}/${cfg.requiredLevel2Stations})`,
-        completed: stationsDone >= cfg.requiredLevel2Stations,
-      },
-      {
-        id: 'l2_analyze_samples',
-        levelId: 2,
-        title: `Analisis data & hipotesis di Panel Riset [N] (${Math.min(l2Analyses, reqL2Analysis)}/${reqL2Analysis})`,
-        completed: l2Analyses >= reqL2Analysis,
-      },
-      {
-        id: 'l2_hidden_bonus',
-        levelId: 2,
-        title: 'Opsional: Temukan Jalur Rahasia Celah Barat & Artefak Maros Point',
-        completed: state.discoveredHiddenRoutes.includes('route_l2_spring_fissure'),
-      },
-      {
-        id: 'l2_solve_monument',
-        levelId: 2,
-        title: 'Selesaikan Monumen Sintesis JEJAK & masuk ke The Lost Archive',
-        completed: state.solvedPuzzleIds.includes('puzzle_l2_karst_synthesis'),
-      },
-    ];
-  }
-
-  // LEVEL 3 — THE LOST ARCHIVE
-  const l3Stations = countLevel3StationsDone(state);
-  const l3Analyses = countLevel3AnalysesDone(state);
-  const reqL3Analyses = getRequiredAnalysisTarget(3, state.currentDifficulty);
-  const l3Artifacts = countLevel3ArtifactsAnalyzed(state);
-  const reqL3Artifacts = state.archaeologistChallengeActive
-    ? Math.max(2, cfg.requiredLevel3Artifacts)
-    : cfg.requiredLevel3Artifacts;
-
-  return [
-    {
-      id: 'l3_scan_stations',
-      levelId: 3,
-      title: `Pindai Stasiun Riset Sanctum (${Math.min(l3Stations, cfg.requiredLevel3Stations)}/${cfg.requiredLevel3Stations})`,
-      completed: l3Stations >= cfg.requiredLevel3Stations,
-    },
-    {
-      id: 'l3_analyze_samples',
-      levelId: 3,
-      title: `Verifikasi Sampel & Artefak di Panel Riset [N] (${Math.min(l3Analyses, reqL3Analyses)}/${reqL3Analyses} sampel · ${Math.min(l3Artifacts, reqL3Artifacts)}/${reqL3Artifacts} artefak)`,
-      completed: l3Analyses >= reqL3Analyses && l3Artifacts >= reqL3Artifacts,
-    },
-    {
-      id: 'l3_hidden_route',
-      levelId: 3,
-      title: 'Gunakan Senter [F] menyingkap Jalur Rahasia di dinding barat Sanctum',
-      completed: state.discoveredHiddenRoutes.includes('route_l3_lost_sanctum'),
-    },
-    {
-      id: 'l3_solve_archive',
-      levelId: 3,
-      title: 'Satukan Empat Kepingan Pengetahuan di Altar Utama The Lost Archive',
-      completed: state.solvedPuzzleIds.includes('puzzle_l3_lost_archive'),
-    },
-  ];
+  return getStoryObjectives(state).map(({ id, title }) => ({ id, levelId: state.currentLevel, title, completed: false }));
 }
 
 export function getPrimaryObjectiveLabel(state: GameStateData): string {
   const quests = getActiveLevelQuests(state);
   const next = quests.find((q) => !q.completed);
-  return next ? next.title : 'Seluruh objektif area tervalidasi — lanjutkan ekspedisi';
+  return next ? next.title : 'Semua petunjuk di babak ini telah dirangkai. Temukan jalan berikutnya.';
 }

@@ -19,6 +19,8 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
 }) => {
   const diffCfg = DIFFICULTY_CONFIGS[state.currentDifficulty];
   const evaluation = computeExpeditionEvaluation(state);
+  const checkpointIds = ['quiz_gate_lv1', 'quiz_stone_garden', 'quiz_pettakere', 'quiz_pettae_final'];
+  const checkpointsPassed = checkpointIds.filter((id) => state.solvedPuzzleIds.includes(id)).length;
   const mins = Math.floor(state.playTime / 60);
   const secs = Math.floor(state.playTime % 60);
 
@@ -27,7 +29,7 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Evaluasi Akhir The Lost Archive"
+        aria-label="Evaluasi Akhir Ekspedisi Leang Pettae"
         className="w-full max-w-2xl bg-[#191611] border border-[#c89b4b]/60 rounded-lg p-6 sm:p-7 max-h-[92vh] overflow-y-auto archaeo-scroll flex flex-col gap-5 shadow-2xl"
       >
         {/* Header with Evaluation Rank Crest */}
@@ -41,7 +43,7 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
             </div>
             <div>
               <div className="text-xs font-mono-tabular tracking-[0.16em] text-[#e3b967]">
-                THE LOST ARCHIVE SELESAI · {evaluation.rankTitle.toUpperCase()}
+                LEANG PETTAE SELESAI · {evaluation.rankTitle.toUpperCase()}
               </div>
               <h2 className="font-display text-2xl text-[#f6efe2] mt-0.5">
                 Amanah Warisan Budaya Terungkap
@@ -62,14 +64,11 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
           </div>
         </div>
 
-        {/* True Ending Narrative Twist */}
+        {/* Final field report */}
         <p className="text-sm text-[#e3d9c6] leading-relaxed">
-          Keempat Kepingan Pengetahuan—<strong className="text-[#f3ece0]">JEJAK</strong>,{' '}
-          <strong className="text-[#f3ece0]">KEHIDUPAN</strong>,{' '}
-          <strong className="text-[#f3ece0]">KETERAMPILAN</strong>, dan{' '}
-          <strong className="text-[#f3ece0]">AMANAH</strong>—bersatu di Sanctum. Pesan sejati yang dicari
-          bukanlah harta benda, melainkan panggilan menjaga warisan sejarah prasejarah Sulawesi agar tetap
-          lestari bagi generasi mendatang.
+          Anda telah merangkum pengamatan dari gerbang, Taman Batu, Leang Pettakere, dan Leang Pettae.
+          Catatan akhir menekankan bahwa warisan arkeologi dan seni cadas perlu diamati dengan hati-hati
+          serta dijaga agar tetap lestari bagi generasi mendatang.
         </p>
 
         {/* Precision & Completeness Evaluation Bars */}
@@ -115,15 +114,15 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
         {/* Detailed Endgame Checkpoints */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
           <div className="p-2.5 bg-[#1d1912] border border-[#8e7446]/25 rounded">
-            <div className="text-[10px] text-[#b5aa94]">KEPINGAN</div>
+            <div className="text-[10px] text-[#b5aa94]">KARTU FYI</div>
             <div className="text-base font-semibold font-mono-tabular text-[#e3b967] mt-0.5">
-              {evaluation.fragmentsCollected}/4
+              {state.collectedFyiIds.length}/14
             </div>
           </div>
           <div className="p-2.5 bg-[#1d1912] border border-[#8e7446]/25 rounded">
-            <div className="text-[10px] text-[#b5aa94]">JALUR RAHASIA</div>
+            <div className="text-[10px] text-[#b5aa94]">CHECKPOINT</div>
             <div className="text-base font-semibold font-mono-tabular text-[#f3ece0] mt-0.5">
-              {evaluation.hiddenRoutesFound}/2
+              {checkpointsPassed}/4
             </div>
           </div>
           <div className="p-2.5 bg-[#1d1912] border border-[#8e7446]/25 rounded">
@@ -133,9 +132,9 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
             </div>
           </div>
           <div className="p-2.5 bg-[#1d1912] border border-[#8e7446]/25 rounded">
-            <div className="text-[10px] text-[#b5aa94]">TANTANGAN ARKEOLOG</div>
+            <div className="text-[10px] text-[#b5aa94]">LAPORAN AKHIR</div>
             <div className="text-sm font-semibold text-[#89c98c] mt-1">
-              {evaluation.challengeCleared ? 'Lulus' : 'Belum'}
+              {state.expeditionCompleted ? 'Terkirim' : 'Berlangsung'}
             </div>
           </div>
         </div>
@@ -175,7 +174,7 @@ export const ExpeditionSummaryModal: React.FC<ExpeditionSummaryModalProps> = ({
               onClick={onReplayVaried}
               className="px-4 py-2 text-xs font-semibold bg-[#c89b4b] hover:bg-[#d8ac5c] text-[#17130d] rounded cursor-pointer"
             >
-              Replay Varian Puzzle Baru
+              Main Lagi
             </button>
           </div>
         </div>

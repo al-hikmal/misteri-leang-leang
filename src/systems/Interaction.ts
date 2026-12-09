@@ -21,13 +21,21 @@ export interface InteractablePayload {
   visualType: 'map' | 'hand_stencil' | 'karst_info' | 'gate' | 'journal' | 'photo' | 'flora';
   actionLabel?: string;
   alreadyCollected?: boolean;
+  lockedReason?: string;
   requiresFlashlight?: boolean;
   puzzleId?:
+    | 'story_symbol_sequence'
+    | 'story_acoustic_sequence'
+    | 'story_altar_sequence'
     | 'puzzle_l0_desk_cipher'
     | 'puzzle_l1_gate_seal'
     | 'puzzle_l2_karst_synthesis'
     | 'puzzle_l3_lost_archive'
-    | 'puzzle_l3_challenge_trial';
+    | 'puzzle_l3_challenge_trial'
+    | 'quiz_gate_lv1'
+    | 'quiz_stone_garden'
+    | 'quiz_pettakere'
+    | 'quiz_pettae_final';
   validationTarget?:
     | 'puzzle_l0_desk_cipher'
     | 'l0_depart_door'
@@ -126,6 +134,44 @@ export class InteractionSystem {
     this.entries = this.entries.filter((e) => e.id !== id);
     if (this.currentTarget?.id === id) {
       this.currentTarget = null;
+    }
+  }
+
+  public retainOnly(ids: readonly string[]): void {
+    const allowed = new Set(ids);
+    this.entries = this.entries.filter((entry) => allowed.has(entry.id));
+    if (this.currentTarget && !allowed.has(this.currentTarget.id)) this.currentTarget = null;
+    if (this.pointerHoverEntry && !allowed.has(this.pointerHoverEntry.id)) this.pointerHoverEntry = null;
+  }
+
+  public translateEntries(ids: readonly string[], offset: THREE.Vector3): void {
+    const selected = new Set(ids);
+    for (const entry of this.entries) {
+      if (!selected.has(entry.id)) continue;
+      entry.anchorWorldPos.add(offset);
+      entry.inspectCamPos.add(offset);
+      entry.inspectLookAt.add(offset);
+    }
+  }
+
+  public rotateEntries(ids: readonly string[], origin: THREE.Vector3, rotationY: number): void {
+    const selected = new Set(ids);
+    const axis = new THREE.Vector3(0, 1, 0);
+    for (const entry of this.entries) {
+      if (!selected.has(entry.id)) continue;
+      entry.anchorWorldPos.sub(origin).applyAxisAngle(axis, rotationY).add(origin);
+      entry.inspectCamPos.sub(origin).applyAxisAngle(axis, rotationY).add(origin);
+      entry.inspectLookAt.sub(origin).applyAxisAngle(axis, rotationY).add(origin);
+    }
+  }
+
+  public scaleEntries(ids: readonly string[], origin: THREE.Vector3, scale: number): void {
+    const selected = new Set(ids);
+    for (const entry of this.entries) {
+      if (!selected.has(entry.id)) continue;
+      entry.anchorWorldPos.sub(origin).multiplyScalar(scale).add(origin);
+      entry.inspectCamPos.sub(origin).multiplyScalar(scale).add(origin);
+      entry.inspectLookAt.sub(origin).multiplyScalar(scale).add(origin);
     }
   }
 

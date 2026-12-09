@@ -11,7 +11,6 @@ import * as THREE from 'three';
 import {
   createAncientMechanismAltar,
   createBatteryCellProp,
-  createInfoBoard,
   createResearchMapProp,
 } from '../engine/Environment';
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
@@ -23,30 +22,96 @@ import {
 } from '../player/Collision';
 import { createInvisibleHitbox, disposeObjectTree, type BuiltLevel, type LevelBuildContext } from './LevelTypes';
 import { LeangLeangEnvironment } from '../environment/leang-leang/LeangLeangEnvironment';
+import { addNpcsForLevel } from '../systems/NPCManager';
 
 export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
   const root = new THREE.Group();
   const { materials: mats, textures, interaction } = ctx;
+  addNpcsForLevel(1, root, interaction);
   // 1. Comprehensive Realistic 3D Environment of Taman Arkeologi Leang-Leang
   const env = new LeangLeangEnvironment(mats, textures, interaction);
+  // Keep both caves and their location interactions active in the continuous park.
   // Keep these arrays live: the GLB loader fills them when its meshes arrive.
   const obstacleMeshes = env.obstacleMeshes;
   const aabbs: AABBCollider[] = env.aabbs;
   const cylinders: CylinderCollider[] = env.cylinders;
   root.add(env.root);
 
-  // 2. Gate Barrier Collider & Altar Mechanism
-  const gateDoorCollider: AABBCollider = {
-    id: 'gate_barrier',
-    minX: -2.4,
-    maxX: 2.4,
-    minZ: -0.45,
-    maxZ: 0.45,
-  };
-  if (!ctx.getState().gateUnlocked) {
-    aabbs.push(gateDoorCollider);
-  }
+  // Relocate the existing ancient mechanism design to the altar mark on the
+  // hand-drawn plan (west of the upper cross path).
+  const altarPosition = new THREE.Vector3(-46, 0, -27);
+  const relocatedAltar = createAncientMechanismAltar(mats);
+  relocatedAltar.group.name = 'DenahAltar_MekanismeKuno';
+  altarPosition.y = env.getGroundHeight(altarPosition.x, altarPosition.z);
+  relocatedAltar.group.position.copy(altarPosition);
+  root.add(relocatedAltar.group);
+  root.updateMatrixWorld(true);
+  const altarCollisionMeshes = registerCollisionMeshes([relocatedAltar.group]);
+  obstacleMeshes.push(...altarCollisionMeshes);
+  env.meshObstacles.push(...altarCollisionMeshes);
+  const altarHit = createInvisibleHitbox(2.2, 2.0, 2.2);
+  altarHit.position.copy(altarPosition).add(new THREE.Vector3(0, 1.0, 0));
+  root.add(altarHit);
+  interaction.register({
+    id: 'l1_site_altar',
+    hitMesh: altarHit,
+    anchorWorldPos: altarHit.position.clone(),
+    inspectCamPos: altarHit.position.clone().add(new THREE.Vector3(-2.8, 1.0, 2.6)),
+    inspectLookAt: altarPosition.clone().add(new THREE.Vector3(0, 0.7, 0)),
+    maxDistance: 4.5,
+    payload: {
+      id: 'l1_site_altar',
+      title: 'Altar Mekanisme Kuno',
+      category: 'Mekanisme Kuno',
+      classification: 'Catatan Ekspedisi (Fiksi)',
+      summary: 'Mekanisme batu dan perunggu yang ditandai pada denah kawasan.',
+      detail: 'Periksa pola pada cincin dan inti segel sebelum melanjutkan penyelidikan situs.',
+      visualType: 'journal',
+      actionLabel: 'Periksa altar',
+    },
+  });
 
+  // Story landmarks remain in the park scene and are anchored to the actual cave areas.
+  const registerStoryAnchor = (id: string, title: string, position: THREE.Vector3, detail: string, visibleProp?: THREE.Object3D, puzzleId?: 'story_symbol_sequence') => {
+    if (visibleProp) {
+      visibleProp.position.copy(position);
+      root.add(visibleProp);
+    }
+    const hit = createInvisibleHitbox(1.25, 1.4, 1.25);
+    hit.position.copy(position).add(new THREE.Vector3(0, 0.8, 0));
+    root.add(hit);
+    interaction.register({
+      id,
+      hitMesh: hit,
+      anchorWorldPos: hit.position.clone(),
+      inspectCamPos: hit.position.clone().add(new THREE.Vector3(0.8, 0.35, 1.8)),
+      inspectLookAt: hit.position.clone(),
+      maxDistance: 4,
+      payload: {
+        id, title, category: 'Mekanisme Kuno', classification: 'Catatan Ekspedisi (Fiksi)',
+        summary: title, detail, visualType: 'journal', actionLabel: puzzleId ? 'Cocokkan simbol' : 'Periksa', ...(puzzleId ? { puzzleId } : {}),
+      },
+    });
+  };
+  registerStoryAnchor('l1_symbol_mechanism', 'Catatan simbol pada dinding Pettae', new THREE.Vector3(38.5, 1, -39), 'Bandingkan simbol yang terlihat di dekat lukisan dengan urutan dalam jurnal Profesor Hadi.', undefined, 'story_symbol_sequence');
+  registerStoryAnchor('l1_hadi_camera', 'Kamera terakhir Profesor Hadi', new THREE.Vector3(40.5, 0.35, -38), 'Kamera lapangan ini menyimpan rekaman terakhir ekspedisi di Leang Pettae.');
+  const torch = new THREE.Group();
+  const torchPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 1.35, 7), mats.woodDark);
+  torchPole.position.y = 0.68;
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), new THREE.MeshStandardMaterial({ color: 0xff9c3d, emissive: 0xff4b12, emissiveIntensity: 1.4, roughness: 0.5 }));
+  flame.userData.disposeMaterial = true;
+  flame.position.y = 1.45;
+  torch.add(torchPole, flame);
+  registerStoryAnchor('l2_torch_1', 'Obor damar', new THREE.Vector3(40, 0, -84), 'Nyalakan obor damar untuk menerangi lorong sungai bawah tanah.', torch);
+  const acousticPositions = [-1.8, -0.6, 0.6, 1.8];
+  acousticPositions.forEach((offset, index) => {
+    const position = new THREE.Vector3(41 + offset, 1.9, -91);
+    const stalactite = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.45, 7), mats.stonePedestal);
+    stalactite.rotation.x = Math.PI;
+    registerStoryAnchor(`l2_stalactite_${index + 1}`, `Stalaktit bernada ${index + 1}`, position, 'Ketuk dalam urutan gema yang terdengar di aliran bawah tanah.', stalactite);
+  });
+
+  // 2. Gate Barrier Collider & Altar Mechanism
   // Gate interactive inspection trigger
   const gateHit = createInvisibleHitbox(4.8, 3.2, 1.4);
   gateHit.position.set(0, 1.6, 0.2);
@@ -68,38 +133,6 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
         'Gerbang ini menghubungkan area perkerasan luar dengan seluruh kawasan cagar budaya: Bola Leppangeng, Pusat Informasi, Taman Batu, Sungai, Leang Pettae, dan Leang Petta Kere. Selesaikan pengumpulan peta di pos tiket dan Prasasti Segel Gerbang di sisi kanan untuk membuka akses.',
       visualType: 'gate',
       actionLabel: 'Periksa Akses Gerbang',
-      validationTarget: 'l1_gate_pass',
-    },
-  });
-
-  // Ancient Gate Seal Console Altar beside the right gate pillar
-  const gateAltar = createAncientMechanismAltar(mats);
-  gateAltar.group.position.set(3.8, 0, 1.4);
-  root.add(gateAltar.group);
-  cylinders.push({ id: 'l1_gate_altar_col', x: 3.8, z: 1.4, radius: 0.72 });
-
-  const altarHit = createInvisibleHitbox(1.5, 1.9, 1.5);
-  altarHit.position.set(3.8, 1.0, 1.4);
-  root.add(altarHit);
-  interaction.register({
-    id: 'l1_gate_console',
-    hitMesh: altarHit,
-    anchorWorldPos: new THREE.Vector3(3.8, 1.25, 1.4),
-    inspectCamPos: new THREE.Vector3(3.8, 1.95, 3.6),
-    inspectLookAt: new THREE.Vector3(3.8, 1.2, 1.4),
-    maxDistance: 4.2,
-    payload: {
-      id: 'l1_gate_console',
-      title: 'Prasasti Segel Gerbang Leang-Leang',
-      category: 'Mekanisme Kuno',
-      classification: 'Catatan Ekspedisi (Fiksi)',
-      summary: 'Altar batu berukir penyelarasan segel geologi, seni cadas, dan amanah pelestarian.',
-      detail:
-        'Panel batu berputar ini hanya dapat diaktifkan setelah Peta Penelitian diambil, papan informasi dipelajari, dan data sampel diverifikasi di Panel Riset [N].',
-      visualType: 'karst_info',
-      actionLabel: 'Aktifkan Teka-Teki Segel',
-      puzzleId: 'puzzle_l1_gate_seal',
-      validationTarget: 'puzzle_l1_gate_seal',
     },
   });
 
@@ -170,107 +203,49 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
     },
   });
 
-  // 4. Educational Information Boards along the Arrival Path
-  // Board 1: Welcome Board at (3.6, 0, 14.0)
-  const boardWelcome = createInfoBoard(mats);
-  boardWelcome.position.set(3.6, 0, 14.0);
-  boardWelcome.rotation.y = -Math.PI * 0.42;
-  root.add(boardWelcome);
-  obstacleMeshes.push(boardWelcome);
+  // Stone-garden field observations feed the checkpoint quiz before the river route.
+  const stoneGardenPosition = env.stoneGarden.group.position;
+  const stoneObservations = [
+    { id: 'l1_stone_shells', title: 'Singkapan batu gamping & fosil moluska', offset: [-5, -2] as const, summary: 'Permukaan batu menyimpan petunjuk lingkungan pengendapan masa lalu.' },
+    { id: 'l1_stone_outcrop', title: 'Singkapan laut purba', offset: [5, -6] as const, summary: 'Batu gamping merupakan rekaman perubahan bentang alam.' },
+    { id: 'l1_stone_tower', title: 'Formasi menara karst', offset: [0, 8] as const, summary: 'Pelarutan batu gamping membentuk ceruk dan menara karst.' },
+  ];
+  for (const [index, observation] of stoneObservations.entries()) {
+    const x = stoneGardenPosition.x + observation.offset[0];
+    const z = stoneGardenPosition.z + observation.offset[1];
+    const hit = createInvisibleHitbox(2.4, 2.2, 2.4);
+    hit.position.set(x, 1.1, z);
+    root.add(hit);
+    interaction.register({
+      id: observation.id,
+      hitMesh: hit,
+      anchorWorldPos: new THREE.Vector3(x, 1.0, z),
+      inspectCamPos: new THREE.Vector3(x + 1.6, 1.6, z + 2.5),
+      inspectLookAt: new THREE.Vector3(x, 0.8, z),
+      maxDistance: 4.5,
+      payload: {
+        id: observation.id,
+        title: observation.title,
+        category: 'Papan Informasi',
+        classification: 'Fakta Arkeologi Terverifikasi',
+        summary: observation.summary,
+        detail: 'Amati formasi dari jalur pengunjung. Dokumentasikan bukti dan jangan mengambil material dari kawasan.',
+        visualType: 'karst_info',
+        actionLabel: 'Dokumentasikan pengamatan',
+      },
+    });
+    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), mapBeaconMat);
+    beacon.position.set(x, 0.3 + index * 0.05, z);
+    beacon.userData.disposeMaterial = true;
+    root.add(beacon);
+  }
 
-  const bWelcomeHit = createInvisibleHitbox(1.5, 2.0, 1.2);
-  bWelcomeHit.position.set(3.6, 1.2, 14.0);
-  root.add(bWelcomeHit);
-  interaction.register({
-    id: 'l1_board_welcome',
-    hitMesh: bWelcomeHit,
-    anchorWorldPos: new THREE.Vector3(3.6, 1.2, 14.0),
-    inspectCamPos: new THREE.Vector3(2.6, 1.7, 14.4),
-    inspectLookAt: new THREE.Vector3(3.6, 1.3, 14.0),
-    maxDistance: 4.2,
-    payload: {
-      id: 'l1_board_welcome',
-      title: 'Papan Selamat Datang Taman Arkeologi Leang-Leang',
-      category: 'Papan Informasi',
-      classification: 'Fakta Arkeologi Terverifikasi',
-      summary: 'Kawasan cagar budaya prasejarah Maros-Pangkep yang diakui UNESCO sebagai warisan dunia.',
-      detail:
-        'Taman Arkeologi Leang-Leang terletak di Kelurahan Leang-Leang, Kecamatan Bantimurung, Kabupaten Maros, Sulawesi Selatan. Kawasan ini merupakan bentang alam karst tropis istimewa dengan tinggalan budaya manusia purba Toala.',
-      visualType: 'karst_info',
-      actionLabel: 'Catat Pengetahuan',
-    },
-  });
-
-  // Board 2: Karst Geology Board at (-4.2, 0, 6.0)
-  const boardKarst = createInfoBoard(mats);
-  boardKarst.position.set(-4.2, 0, 6.0);
-  boardKarst.rotation.y = Math.PI * 0.45;
-  root.add(boardKarst);
-  obstacleMeshes.push(boardKarst);
-
-  const bKarstHit = createInvisibleHitbox(1.5, 2.0, 1.2);
-  bKarstHit.position.set(-4.2, 1.2, 6.0);
-  root.add(bKarstHit);
-  interaction.register({
-    id: 'l1_board_karst',
-    hitMesh: bKarstHit,
-    anchorWorldPos: new THREE.Vector3(-4.2, 1.2, 6.0),
-    inspectCamPos: new THREE.Vector3(-3.2, 1.7, 6.3),
-    inspectLookAt: new THREE.Vector3(-4.2, 1.3, 6.0),
-    maxDistance: 4.2,
-    payload: {
-      id: 'l1_board_karst',
-      title: 'Papan Geologi: Menara Karst Maros-Pangkep',
-      category: 'Papan Informasi',
-      classification: 'Fakta Arkeologi Terverifikasi',
-      summary: 'Formasi batugamping Eosen-Miosen berusia lebih dari 30 juta tahun.',
-      detail:
-        'Bentang alam karst Maros adalah salah satu kawasan tower karst terindah di dunia. Pelarutan batugamping oleh air hujan membentuk menara terjal, rekahan, gua lorong, stalaktit, dan ceruk payung alam yang menjadi hunian prasejarah.',
-      visualType: 'karst_info',
-      actionLabel: 'Ambil Sampel Geologi',
-    },
-  });
-
-  // Board 3: Rock Art Board at (3.8, 0, 5.0)
-  const boardArt = createInfoBoard(mats);
-  boardArt.position.set(3.8, 0, 5.0);
-  boardArt.rotation.y = -Math.PI * 0.45;
-  root.add(boardArt);
-  obstacleMeshes.push(boardArt);
-
-  const bArtHit = createInvisibleHitbox(1.5, 2.0, 1.2);
-  bArtHit.position.set(3.8, 1.2, 5.0);
-  root.add(bArtHit);
-  interaction.register({
-    id: 'l1_board_rockart',
-    hitMesh: bArtHit,
-    anchorWorldPos: new THREE.Vector3(3.8, 1.2, 5.0),
-    inspectCamPos: new THREE.Vector3(2.8, 1.7, 5.3),
-    inspectLookAt: new THREE.Vector3(3.8, 1.3, 5.0),
-    maxDistance: 4.2,
-    payload: {
-      id: 'l1_board_rockart',
-      title: 'Papan Edukasi: Seni Cadas Tertua Dunia',
-      category: 'Papan Informasi',
-      classification: 'Fakta Arkeologi Terverifikasi',
-      summary: 'Lukisan cap tangan dan babi rusa berumur hingga lebih dari 45.000 tahun yang lalu.',
-      detail:
-        'Penelitian penanggalan uranium-series di Leang Timpuseng dan Leang Tedongnge membuktikan bahwa tradisi lukisan cadas di Maros adalah salah satu bukti tertua ekspresi naratif dan seni figuratif manusia di muka bumi.',
-      visualType: 'hand_stencil',
-      actionLabel: 'Dokumentasikan Seni Cadas',
-    },
-  });
-
-  // 5. Expedition Continuation Station at Leang Petta Kere / North Trail
+  // 5. Checkpoint at the Taman Batu exit; the quiz unlocks Level 2.
   const nextLevelHit = createInvisibleHitbox(4.0, 3.5, 4.0);
-  const pettaKerePosition = env.leangPettaKere.group.position;
-  nextLevelHit.position.set(pettaKerePosition.x, 9.0, pettaKerePosition.z);
+  const stoneQuizPosition = new THREE.Vector3(stoneGardenPosition.x, 0, stoneGardenPosition.z + 15.5);
+  nextLevelHit.position.set(stoneQuizPosition.x, 1.6, stoneQuizPosition.z);
   root.add(nextLevelHit);
-  const nextLevelAnchor = new THREE.Vector3(
-    pettaKerePosition.x,
-    9.0,
-    pettaKerePosition.z,
-  );
+  const nextLevelAnchor = new THREE.Vector3(stoneQuizPosition.x, 1.6, stoneQuizPosition.z);
   interaction.register({
     id: 'l1_expedition_continue',
     hitMesh: nextLevelHit,
@@ -280,30 +255,21 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
     maxDistance: 5.0,
     payload: {
       id: 'l1_expedition_continue',
-      title: 'Jalur Ekspedisi Karst Lanjutan (Level 2)',
+      title: 'Pos Verifikasi Taman Batu',
       category: 'Jalur Rahasia',
       classification: 'Catatan Ekspedisi (Fiksi)',
-      summary: 'Menjelajahi kawasan lembah karst dan persawahan liar di balik bukit Leang-Leang.',
-      detail:
-        'Anda telah mencapai situs puncak Leang Petta Kere. Lanjutkan ekspedisi Anda melintasi lembah karst dan lanskap persawahan purba.',
+      summary: 'Kirim laporan analisis Taman Batu untuk membuka rute sungai dan Leang Pettakere.',
+      detail: 'Pastikan tiga Kartu FYI Taman Batu sudah terkumpul sebelum mengikuti kuis checkpoint.',
       visualType: 'map',
       actionLabel: 'Lanjut ke Level 2',
-    },
-    onTrigger: () => {
-      ctx.onTriggerTransition(
-        2,
-        'LEVEL 2 — THE KARST EXPEDITION',
-        'Menelusuri Jalur Karst & Persawahan Maros-Pangkep',
-      );
+      puzzleId: 'quiz_stone_garden',
     },
   });
 
   // Realistic bounds encompassing the whole reconstructed site
   root.updateMatrixWorld(true);
   const excludedWalkables = new Set<THREE.Object3D>([
-    ...env.bolaLeppangeng.walkableMeshes,
     ...env.informationCenter.walkableMeshes,
-    ...env.leangPettaKere.walkableMeshes,
   ]);
   const registeredMeshes = registerCollisionMeshes(obstacleMeshes, excludedWalkables);
   const registeredMeshSet = new Set(env.meshObstacles);
@@ -325,34 +291,16 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
 
   let gateOpenAlpha = ctx.getState().gateUnlocked ? 1 : 0;
   let gateUnlockedApplied = ctx.getState().gateUnlocked;
-  const pettaeGroupPosition = env.leangPettae.group.position;
-  const pettaKereGroupPosition = env.leangPettaKere.group.position;
 
   return {
     levelId: 1,
     root,
     collisionWorld,
     cameraObstacleMeshes: obstacleMeshes,
-    caveZones: [
-      {
-        id: 'l1_leang_pettae',
-        x: pettaeGroupPosition.x + 4.5,
-        z: pettaeGroupPosition.z + 6.0,
-        innerRadius: 4.5,
-        outerRadius: 8.5,
-      },
-      {
-        id: 'l1_leang_petta_kere',
-        x: pettaKereGroupPosition.x,
-        z: pettaKereGroupPosition.z,
-        innerRadius: 4.0,
-        outerRadius: 7.5,
-      },
-    ],
+    caveZones: [],
     titleFocusCenter: new THREE.Vector3(0, 1.2, 0),
     update: (dt: number, elapsed: number, playerPos: THREE.Vector3, state: GameStateData) => {
       const showMarkers = getDifficultyConfig(state.currentDifficulty).showObjectiveMarkers;
-      env.leangPettae.update(dt);
 
       if (!state.hasMap && showMarkers) {
         mapBeacon.visible = true;
@@ -364,21 +312,12 @@ export function buildLevel01(ctx: LevelBuildContext): BuiltLevel {
 
       if (state.gateUnlocked && !gateUnlockedApplied) {
         gateUnlockedApplied = true;
-        const idx = aabbs.findIndex((b) => b.id === 'gate_barrier');
-        if (idx !== -1) aabbs.splice(idx, 1);
       }
 
       const targetOpen = state.gateUnlocked ? 1 : 0;
       gateOpenAlpha = THREE.MathUtils.lerp(gateOpenAlpha, targetOpen, 1 - Math.exp(-4.5 * dt));
       env.entrance.setGateOpenAlpha(gateOpenAlpha, state.gateUnlocked);
 
-      // Animate altar mechanism when not yet unlocked
-      if (!state.gateUnlocked) {
-        gateAltar.dialRing.rotation.z = elapsed * 0.4;
-      } else {
-        gateAltar.sealCoreMat.color.setHex(0x38bdf8);
-        gateAltar.sealCoreMat.emissive.setHex(0x0284c7);
-      }
     },
     dispose: () => {
       env.dispose();

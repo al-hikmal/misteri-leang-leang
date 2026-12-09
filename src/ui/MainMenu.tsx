@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ALL_ACHIEVEMENTS,
   DIFFICULTY_CONFIGS,
   LEVEL_METADATA,
   type AudioSettings,
@@ -11,10 +10,9 @@ import {
   type LevelClearRecord,
 } from '../core/GameState';
 import { BUILTIN_CONTENT_PACKS } from '../dlc/ContentRegistry';
-import { ARTIFACTS_CATALOG } from '../systems/ArtifactSystem';
 import { SettingsMenu } from './SettingsMenu';
 
-type SubPanel = 'none' | 'levels' | 'difficulty' | 'settings' | 'achievements' | 'credits';
+type SubPanel = 'none' | 'levels' | 'difficulty' | 'settings' | 'credits';
 
 interface MainMenuProps {
   suspended?: boolean;
@@ -22,8 +20,6 @@ interface MainMenuProps {
   savedLevel: number;
   currentDifficulty: DifficultyId;
   unlockedLevel: number;
-  unlockedAchievements: string[];
-  unlockedMuseumIds: string[];
   replayVariants: Record<number, number>;
   levelClearStats: Record<number, LevelClearRecord>;
   archaeologistChallengeCompleted: boolean;
@@ -37,7 +33,6 @@ interface MainMenuProps {
     options?: { variantIndex?: number; archaeologistChallenge?: boolean; isReplay?: boolean },
   ) => void;
   onContinueGame: () => void;
-  onOpenMuseum: () => void;
   onSelectDifficulty: (d: DifficultyId) => void;
   onUpdateGraphics: (g: GraphicsSettings) => void;
   onUpdateAudio: (a: AudioSettings) => void;
@@ -51,8 +46,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   savedLevel,
   currentDifficulty,
   unlockedLevel,
-  unlockedAchievements,
-  unlockedMuseumIds,
   replayVariants,
   levelClearStats,
   archaeologistChallengeCompleted,
@@ -62,7 +55,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   deviceMode,
   onStartNewGame,
   onContinueGame,
-  onOpenMuseum,
   onSelectDifficulty,
   onUpdateGraphics,
   onUpdateAudio,
@@ -149,7 +141,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={() => onStartNewGame(currentDifficulty, 1)}
             className="w-full text-left px-4 sm:px-5 py-3 sm:py-3.5 bg-[#c89b4b] hover:bg-[#d8ac5c] text-[#17130d] font-semibold tracking-wide rounded-md transition-colors flex items-center justify-between whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-[#f3ece0]"
           >
-            <span>Mulai Ekspedisi (Level 1)</span>
+            <span>Mulai Ekspedisi · Dunia Terbuka</span>
             <span className="text-xs font-mono-tabular opacity-80">ENTER</span>
           </button>
 
@@ -160,7 +152,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="w-full text-left px-4 sm:px-5 py-3 bg-[#242018]/95 hover:bg-[#312b20] text-[#f3ece0] border border-[#c89b4b]/45 rounded-md transition-colors flex items-center justify-between whitespace-nowrap cursor-pointer"
             >
               <span>Lanjutkan Checkpoint</span>
-              <span className="text-xs text-[#d6b16a] font-mono-tabular">LEVEL {savedLevel}</span>
+              <span className="text-xs text-[#d6b16a] font-mono-tabular">DUNIA TERBUKA</span>
             </button>
           )}
 
@@ -170,7 +162,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               onClick={() => setSubPanel('levels')}
               className="px-4 py-2.5 bg-[#1a1712]/90 hover:bg-[#27221a] text-[#e7decb] border border-[#8e7446]/35 rounded-md text-sm text-left transition-colors whitespace-nowrap cursor-pointer"
             >
-              Pilih Level & Replay
+              Replay Ekspedisi
             </button>
             <button
               type="button"
@@ -178,20 +170,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="px-4 py-2.5 bg-[#1a1712]/90 hover:bg-[#27221a] text-[#e7decb] border border-[#8e7446]/35 rounded-md text-sm text-left transition-colors whitespace-nowrap cursor-pointer"
             >
               Kesulitan: {DIFFICULTY_CONFIGS[currentDifficulty].label}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenMuseum}
-              className="px-4 py-2.5 bg-[#231e15]/95 hover:bg-[#30281c] text-[#e3b967] border border-[#c89b4b]/45 rounded-md text-sm text-left transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Museum Digital ({unlockedMuseumIds.length}/{ARTIFACTS_CATALOG.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubPanel('achievements')}
-              className="px-4 py-2.5 bg-[#1a1712]/90 hover:bg-[#27221a] text-[#e7decb] border border-[#8e7446]/35 rounded-md text-sm text-left transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Pencapaian ({unlockedAchievements.length}/{ALL_ACHIEVEMENTS.length})
             </button>
             <button
               type="button"
@@ -214,10 +192,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Bottom Safe Margin: Flat Borderless Control Hint Line */}
       <div className="text-xs text-[#c7bca7]/90 tracking-wide">
         {deviceMode === 'mobile'
-          ? 'Joystick Gerak · Geser Kamera · E Interaksi · F Senter · N Riset · M Peta'
+          ? 'Joystick Gerak · Geser Kamera · E Interaksi · F Senter · J Jurnal · M Peta'
           : deviceMode === 'computer'
-            ? 'WASD Gerak · Mouse Pandangan · Shift Lari · E Interaksi · F Senter · N Riset · M Peta · Esc Jeda'
-            : 'Komputer: WASD + Mouse · HP/Tablet: Joystick + Geser Kamera · E Interaksi · F Senter · N Riset'}
+            ? 'WASD Gerak · Mouse Pandangan · Shift Lari · E Interaksi · F Senter · J Jurnal · M Peta · Esc Jeda'
+            : 'Komputer: WASD + Mouse · HP/Tablet: Joystick + Geser Kamera · E Interaksi · F Senter · J Jurnal'}
       </div>
 
       {/* Sub-Panels Modal Layer */}
@@ -226,9 +204,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <div className="w-full max-w-2xl bg-[#191611] border border-[#c89b4b]/40 rounded-lg p-6 max-h-[88vh] flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-[#8e7446]/30 pb-3">
               <div>
-                <h2 className="font-display text-xl text-[#f3ece0]">Pilih Bab & Replay Variasi</h2>
+                <h2 className="font-display text-xl text-[#f3ece0]">Replay Ekspedisi & Tantangan</h2>
                 <p className="text-xs text-[#b5aa94]">
-                  Pilih variasi susunan puzzle (#1–#3) untuk replay atau aktifkan Mode Tantangan Arkeolog.
+                  Mulai kembali ekspedisi di satu kawasan Leang-Leang yang terhubung.
                 </p>
               </div>
               <button
@@ -259,8 +237,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </label>
 
             <div className="overflow-y-auto archaeo-scroll flex flex-col gap-2.5 pr-1">
-              {LEVEL_METADATA.map((lvl) => {
-                const canPlay = lvl.playableInCurrentBuild && lvl.id <= Math.max(1, unlockedLevel);
+              {LEVEL_METADATA.filter((lvl) => lvl.id === 1).map((lvl) => {
+                const canPlay = lvl.playableInCurrentBuild && lvl.id <= unlockedLevel;
                 const clearStat = levelClearStats?.[lvl.id];
                 const variantIdx = chosenVariants[lvl.id] ?? 0;
 
@@ -412,48 +390,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           onChangeCameraMode={onChangeCameraMode}
           onClose={() => setSubPanel('none')}
         />
-      )}
-
-      {subPanel === 'achievements' && (
-        <div className="fixed inset-0 z-30 pointer-events-auto bg-[#0c0b09]/82 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#191611] border border-[#c89b4b]/40 rounded-lg p-6 max-h-[85vh] flex flex-col gap-4">
-            <div className="flex items-center justify-between border-b border-[#8e7446]/30 pb-3">
-              <h2 className="font-display text-xl text-[#f3ece0]">
-                Pencapaian ({unlockedAchievements.length}/{ALL_ACHIEVEMENTS.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSubPanel('none')}
-                className="px-3 py-1.5 text-xs bg-[#2a241b] hover:bg-[#383024] text-[#f3ece0] rounded cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-            <div className="overflow-y-auto archaeo-scroll flex flex-col gap-2.5 pr-1">
-              {ALL_ACHIEVEMENTS.map((ach) => {
-                const isUnlocked = unlockedAchievements.includes(ach.id);
-                return (
-                  <div
-                    key={ach.id}
-                    className={`p-3 rounded-md border ${
-                      isUnlocked
-                        ? 'bg-[#232117] border-[#c89b4b]/50'
-                        : 'bg-[#171510] border-[#66583e]/25 opacity-70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-[#f3ece0]">{ach.title}</span>
-                      <span className="text-xs text-[#d6b16a]">
-                        {isUnlocked ? 'Terbuka' : 'Terkunci'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#b5aa94] mt-1">{ach.description}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
       )}
 
       {subPanel === 'credits' && (

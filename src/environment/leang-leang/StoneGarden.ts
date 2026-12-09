@@ -42,7 +42,6 @@ export class StoneGarden {
     this.ready = this.loadRockGarden();
     this.buildGardenWalkways();
     this.buildRockVegetation();
-    this.buildSignboard();
   }
 
   /** Load the GLB's baked layout at the Stone Garden facility origin. */
@@ -217,47 +216,4 @@ export class StoneGarden {
     }
   }
 
-  /**
-   * Site Informational Board for Object D
-   */
-  private buildSignboard(): void {
-    const signGroup = new THREE.Group();
-    signGroup.position.set(-10.5, 0, 16.0);
-    signGroup.rotation.y = Math.PI / 12;
-
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 0.1), this.mats.woodDark);
-    post.position.y = 0.75;
-    signGroup.add(post);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(6, 6, 500, 244);
-
-    ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 36px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('D. TAMAN BATU', 256, 62);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '22px sans-serif';
-    ctx.fillText('Formasi Batuan Karst Alami', 256, 115);
-    ctx.fillText('Tower Karst Maros-Pangkep', 256, 155);
-    ctx.fillText('Warisan Geopark Dunia UNESCO', 256, 195);
-
-    const boardMat = new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas),
-    });
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 0.06), boardMat);
-    board.position.set(0, 1.4, 0);
-    signGroup.add(board);
-
-    this.group.add(signGroup);
-    this.obstacleMeshes.push(signGroup);
-  }
 }

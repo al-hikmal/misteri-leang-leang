@@ -6,8 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Game, type HudSnapshot } from './core/Game';
 import { createInitialGameState, type DeviceMode, type DifficultyId } from './core/GameState';
 import { SaveManager } from './systems/SaveManager';
-import { DigitalMuseumUI } from './ui/DigitalMuseumUI';
-import { ExpeditionSummaryModal } from './ui/ExpeditionSummaryModal';
+import { DialogueBox } from './ui/DialogueBox';
 import { GameHUD } from './ui/GameHUD';
 import { InspectionModal } from './ui/InspectionModal';
 import { InventoryUI } from './ui/InventoryUI';
@@ -18,9 +17,13 @@ import { MainMenu } from './ui/MainMenu';
 import { MapUI } from './ui/MapUI';
 import { PauseMenu } from './ui/PauseMenu';
 import { PuzzleModal } from './ui/PuzzleModal';
-import { ResearchUI } from './ui/ResearchUI';
+import { StoryEndingModal } from './ui/StoryEndingModal';
+import { EndingCutscenePlayer } from './ui/EndingCutscenePlayer';
+import { StoryPuzzleModal } from './ui/StoryPuzzleModal';
+import { StoryVisionModal } from './ui/StoryVisionModal';
+import { ALTAR_SCENE_SCALE, ALTAR_WORLD_POSITION } from './environment/leang-leang/SiteLayoutConfig';
 
-type ActiveOverlayModal = 'none' | 'inventory' | 'journal' | 'map' | 'research';
+type ActiveOverlayModal = 'none' | 'inventory' | 'journal' | 'map';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -32,7 +35,7 @@ export default function App() {
   );
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     phase: 'title',
-    state: createInitialGameState('explorer', 1),
+    state: createInitialGameState('explorer', 0),
     activePrompt: null,
     inspectedObject: null,
     activePuzzleId: null,
@@ -43,10 +46,14 @@ export default function App() {
     fps: 60,
     isPointerLocked: false,
     transitionInfo: null,
+    activeDialogue: null,
+    activeStoryVision: false,
+    missionGuidance: null,
+    navigationDistance: 0,
+    navigationBearing: 0,
   }));
 
   const [activeModal, setActiveModal] = useState<ActiveOverlayModal>('none');
-  const [museumOpen, setMuseumOpen] = useState(false);
   const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
   const [savedMeta, setSavedMeta] = useState(() => SaveManager.load());
 
@@ -70,11 +77,11 @@ export default function App() {
     gameRef.current = game;
     setReady(true);
 
-    // Support ?autostart=1[&level=0|1|2|3][&difficulty=explorer|hard|nightmare|hardcore]
+    // Support ?autostart=1[&level=0..4][&difficulty=explorer|hard|nightmare|hardcore]
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
-      const levelParam = Number(params.get('level') ?? '1');
-      const levelId = [0, 1, 2, 3].includes(levelParam) ? levelParam : 1;
+      const levelParam = Number(params.get('level') ?? '0');
+      const levelId = [0, 1, 2, 3, 4].includes(levelParam) ? levelParam : 0;
       const diffParam = params.get('difficulty') as DifficultyId | null;
       const validDiffs: DifficultyId[] = ['explorer', 'hard', 'nightmare', 'hardcore'];
       const diff = diffParam && validDiffs.includes(diffParam) ? diffParam : game.state.currentDifficulty;
@@ -100,10 +107,10 @@ export default function App() {
 
   // Pause simulation input while an auxiliary modal is open
   useEffect(() => {
-    gameRef.current?.setModalOpen(activeModal !== 'none' || museumOpen);
-  }, [activeModal, museumOpen]);
+    gameRef.current?.setModalOpen(activeModal !== 'none' || hud.activeDialogue !== null || hud.activeStoryVision);
+  }, [activeModal, hud.activeDialogue, hud.activeStoryVision]);
 
-  // Keyboard shortcuts for active overlays, museum gallery, and inspection confirmation
+  // Keyboard shortcuts for active overlays and inspection confirmation
   useEffect(() => {
     if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -114,11 +121,9 @@ export default function App() {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement;
 
-      if (museumOpen) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          setMuseumOpen(false);
-        }
+      if (hud.activeDialogue && e.key === 'Escape') {
+        e.preventDefault();
+        gameRef.current?.closeDialogue();
         return;
       }
 
@@ -127,8 +132,7 @@ export default function App() {
         const closeByToggle =
           (activeModal === 'journal' && e.code === 'KeyJ') ||
           (activeModal === 'inventory' && e.code === 'KeyI') ||
-          (activeModal === 'map' && e.code === 'KeyM') ||
-          (activeModal === 'research' && e.code === 'KeyN');
+          (activeModal === 'map' && e.code === 'KeyM');
         if (e.key === 'Escape' || closeByToggle) {
           e.preventDefault();
           setActiveModal('none');
@@ -143,7 +147,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ready, museumOpen, activeModal, hud.phase]);
+  }, [ready, activeModal, hud.phase, hud.activeDialogue]);
 
   // Refresh saved checkpoint info whenever returning to title
   useEffect(() => {
@@ -169,13 +173,10 @@ export default function App() {
 
       {ready && hud.phase === 'title' && game && (
         <MainMenu
-          suspended={museumOpen}
           hasSave={savedMeta !== null}
-          savedLevel={savedMeta?.state.currentLevel ?? 1}
+          savedLevel={savedMeta?.state.currentLevel ?? 0}
           currentDifficulty={hud.state.currentDifficulty}
           unlockedLevel={hud.state.highestUnlockedLevel}
-          unlockedAchievements={hud.state.unlockedAchievements}
-          unlockedMuseumIds={hud.state.unlockedMuseumIds}
           replayVariants={hud.state.replayVariants}
           levelClearStats={hud.state.levelClearStats}
           archaeologistChallengeCompleted={hud.state.archaeologistChallengeCompleted}
@@ -185,7 +186,6 @@ export default function App() {
           deviceMode={hud.state.deviceMode}
           onStartNewGame={(diff, levelId, options) => game.startNewGame(diff, levelId, options)}
           onContinueGame={() => game.continueGame()}
-          onOpenMuseum={() => setMuseumOpen(true)}
           onSelectDifficulty={(diff) => game.setDifficulty(diff)}
           onUpdateGraphics={(g) => game.updateGraphicsSettings(g)}
           onUpdateAudio={(a) => game.updateAudioSettings(a)}
@@ -198,11 +198,11 @@ export default function App() {
         <GameHUD
           hud={hud}
           touchControlsEnabled={touchControlsEnabled}
-          onOpenResearch={() => setActiveModal((m) => (m === 'research' ? 'none' : 'research'))}
           onOpenInventory={() => setActiveModal((m) => (m === 'inventory' ? 'none' : 'inventory'))}
           onOpenJournal={() => setActiveModal((m) => (m === 'journal' ? 'none' : 'journal'))}
           onOpenMap={() => setActiveModal((m) => (m === 'map' ? 'none' : 'map'))}
           onUseHint={() => game.useHint(0)}
+          onToggleNavigation={() => game.toggleNavigation()}
           onToggleCamera={() => game.toggleCameraPerspective()}
           onToggleTopDown={() => game.toggleTopDownView()}
           onToggleFlashlight={() => game.toggleFlashlight()}
@@ -214,6 +214,18 @@ export default function App() {
         />
       )}
 
+      {ready && hud.phase === 'playing' && hud.activeDialogue && game && (
+        <DialogueBox
+          dialogue={hud.activeDialogue}
+          onChoose={(optionId) => game.chooseDialogueOption(optionId)}
+          onClose={() => game.closeDialogue()}
+        />
+      )}
+
+      {ready && hud.phase === 'playing' && hud.activeStoryVision && game && (
+        <StoryVisionModal onContinue={() => game.closeStoryVision()} />
+      )}
+
       {ready && hud.phase === 'inspecting' && hud.inspectedObject && game && (
         <InspectionModal
           item={hud.inspectedObject}
@@ -223,7 +235,12 @@ export default function App() {
       )}
 
       {ready && hud.phase === 'puzzle' && hud.activePuzzleId && game && (
-        <PuzzleModal
+        hud.activePuzzleId.startsWith('story_') ? <StoryPuzzleModal
+          puzzleId={hud.activePuzzleId as 'story_symbol_sequence' | 'story_acoustic_sequence' | 'story_altar_sequence'}
+          onSubmit={(sequence) => game.submitStoryPuzzle(hud.activePuzzleId as 'story_symbol_sequence' | 'story_acoustic_sequence' | 'story_altar_sequence', sequence)}
+          onClose={() => game.closePuzzle(true)}
+          onTimeout={() => game.failAltarPuzzleTimer()}
+        /> : <PuzzleModal
           puzzleId={hud.activePuzzleId}
           state={hud.state}
           onUseHint={(stageIdx) => game.useHint(stageIdx)}
@@ -264,19 +281,21 @@ export default function App() {
         <LevelTransition
           title={hud.transitionInfo.title}
           subtitle={hud.transitionInfo.subtitle}
+          targetLevel={hud.transitionInfo.targetLevel}
           score={hud.state.score}
           researchCount={hud.state.collectedResearchItems.length}
           onContinue={() => game.completeLevelTransition()}
         />
       )}
 
-      {ready && hud.phase === 'gameover' && game && !museumOpen && (
-        <ExpeditionSummaryModal
+      {ready && hud.state.endingType && game && <EndingCutscenePlayer ending={hud.state.endingType} state={hud.state} onOther={() => game.startNewGame(hud.state.currentDifficulty, 3)} onMenu={() => game.returnToTitle()} />}
+
+      {ready && !hud.state.endingType && hud.state.currentAct === 5 && Math.hypot(hud.state.playerPosition.x - ALTAR_WORLD_POSITION[0], hud.state.playerPosition.z - ALTAR_WORLD_POSITION[2]) < 24 * ALTAR_SCENE_SCALE && (hud.phase === 'playing' || hud.phase === 'gameover') && game && (
+        <StoryEndingModal
           state={hud.state}
-          onOpenMuseum={() => setMuseumOpen(true)}
-          onReplayVaried={() => game.replayLevel(hud.state.currentLevel)}
-          onContinueExploring={() => game.continueExploringAfterVictory()}
-          onReturnTitle={() => game.returnToTitle()}
+          onChoose={(decision) => game.chooseFinalDecision(decision)}
+          onReplay={() => game.startNewGame(hud.state.currentDifficulty, 0)}
+          onMenu={() => game.returnToTitle()}
         />
       )}
 
@@ -289,25 +308,6 @@ export default function App() {
       )}
       {ready && hud.phase === 'playing' && activeModal === 'map' && (
         <MapUI state={hud.state} onClose={() => setActiveModal('none')} />
-      )}
-      {ready && hud.phase === 'playing' && activeModal === 'research' && game && (
-        <ResearchUI
-          state={hud.state}
-          onAnalyzeSample={(sampleId, chosenIdx) => game.analyzeSample(sampleId, chosenIdx)}
-          onAnalyzeArtifact={(artifactId, matIdx, eraIdx, cls) =>
-            game.analyzeArtifact(artifactId, matIdx, eraIdx, cls)
-          }
-          onClose={() => setActiveModal('none')}
-        />
-      )}
-
-      {/* Digital Museum Curatorial Gallery (accessible from MainMenu or Endgame Summary) */}
-      {ready && museumOpen && (
-        <DigitalMuseumUI
-          unlockedMuseumIds={hud.state.unlockedMuseumIds}
-          discoveredHiddenRoutes={hud.state.discoveredHiddenRoutes}
-          onClose={() => setMuseumOpen(false)}
-        />
       )}
     </div>
   );

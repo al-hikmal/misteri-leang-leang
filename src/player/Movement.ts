@@ -11,6 +11,14 @@ export interface MovementInput {
   analogZ?: number;
 }
 
+export interface MovementResult {
+  moved: boolean;
+  stepped: boolean;
+  speedRatio: number;
+  stairs: boolean;
+  direction: { x: number; z: number } | null;
+}
+
 export class MovementSystem {
   public readonly walkSpeed = 4.6;
   public readonly sprintSpeed = 7.4;
@@ -28,12 +36,14 @@ export class MovementSystem {
     input: MovementInput,
     sprintAllowed: boolean,
     world: CollisionWorld,
-  ): { moved: boolean; stepped: boolean; speedRatio: number } {
+  ): MovementResult {
     const moveZ = (input.forward ? 1 : 0) - (input.backward ? 1 : 0) + (input.analogZ ?? 0);
     const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0) + (input.analogX ?? 0);
 
     let moved = false;
     let speedRatio = 0;
+    let stairs = false;
+    let direction: MovementResult['direction'] = null;
     let groundProbeY = position.y;
 
     if (moveZ !== 0 || moveX !== 0) {
@@ -61,6 +71,7 @@ export class MovementSystem {
       const stepZ = this.moveVec.z / substeps;
       let resolvedX = position.x;
       let resolvedZ = position.z;
+      let previousSampleGround = groundProbeY;
       for (let step = 0; step < substeps; step++) {
         const resolved = resolvePlayerCollision(
           resolvedX + stepX,
@@ -82,12 +93,19 @@ export class MovementSystem {
           segmentBase,
           world.walkableMeshes,
         );
+        const sampleRise = Math.abs(segmentGround - previousSampleGround);
+        const sampleDistance = Math.hypot(stepX, stepZ);
+        if (sampleDistance > 0 && sampleRise / sampleDistance > 0.16 && sampleRise >= 0.035) {
+          stairs = true;
+        }
         if (segmentGround <= groundProbeY + 0.48) groundProbeY = Math.max(groundProbeY, segmentGround);
+        previousSampleGround = segmentGround;
       }
 
       const dx = resolvedX - position.x;
       const dz = resolvedZ - position.z;
       const stepDist = Math.hypot(dx, dz);
+      if (stepDist > 0.001) direction = { x: dx / stepDist, z: dz / stepDist };
 
       position.x = resolvedX;
       position.z = resolvedZ;
@@ -125,6 +143,6 @@ export class MovementSystem {
       stepped = true;
     }
 
-    return { moved, stepped, speedRatio };
+    return { moved, stepped, speedRatio, stairs, direction };
   }
 }

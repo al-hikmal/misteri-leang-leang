@@ -27,6 +27,13 @@ export const SITE_BOUNDS = {
   center: [0, 0, -55] as [number, number, number],
 };
 
+// Open southern clearing selected for the final altar; local +Z is its entrance.
+export const ALTAR_WORLD_POSITION: [number, number, number] = [-49, 0, -67.5];
+// North is world -Z, east is +X; local +Z rotated +45° faces azimuth 135° (SE).
+export const ALTAR_WORLD_YAW = Math.PI / 4;
+// Uniformly fit the authored altar set into the open clearing while retaining its proportions.
+export const ALTAR_SCENE_SCALE = 0.5;
+
 export const SITE_FACILITIES: Record<string, FacilityConfig> = {
   // Main Entrance Zone
   entrance: {
@@ -72,7 +79,8 @@ export const SITE_FACILITIES: Record<string, FacilityConfig> = {
     name: 'Bola Leppangeng',
     category: 'facility',
     position: [13.5, 0, -13.0],
-    rotation: [0, -Math.PI / 6, 0],
+    // The GLB's front facade faces local +Z; world north is -Z.
+    rotation: [0, Math.PI, 0],
     scale: [1, 1, 1],
     dimensions: [9.77, 7.74, 10.18],
     description:

@@ -13,14 +13,18 @@ import {
   createTropicalTree,
 } from '../engine/Environment';
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
-import { computeLevel2GroundHeight, registerCollisionMeshes, type CylinderCollider } from '../player/Collision';
+import { computeLevel2GroundHeight, registerCollisionMeshes, type AABBCollider, type CylinderCollider } from '../player/Collision';
 import { createInvisibleHitbox, disposeObjectTree, type BuiltLevel, type LevelBuildContext } from './LevelTypes';
+import { LeangPettaKere } from '../environment/leang-leang/LeangPettaKere';
+import { SITE_FACILITIES } from '../environment/leang-leang/SiteLayoutConfig';
 
 export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
   const root = new THREE.Group();
   const { materials: mats, textures, interaction } = ctx;
   const cylinders: CylinderCollider[] = [];
+  const aabbs: AABBCollider[] = [];
   const obstacleMeshes: THREE.Object3D[] = [];
+  const meshObstacles: THREE.Object3D[] = [];
 
   // Extended valley terrain with full PBR normal + roughness maps
   const groundGeo = new THREE.PlaneGeometry(180, 180, 56, 56);
@@ -146,7 +150,88 @@ export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
   if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
   boulderMesh.computeBoundingSphere();
   root.add(boulderMesh);
+
+  // The Pettakere level is an approach valley ending at the authored cave GLB.
+  // Keep collision and interaction arrays live because GLTFLoader resolves asynchronously.
+  const pettakere = new LeangPettaKere({
+    ...SITE_FACILITIES.leangPettaKere,
+    position: [0, 0, -31],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  }, (modelObstacles, colliders, playerCollisionMeshes) => {
+    root.updateMatrixWorld(true);
+    obstacleMeshes.push(...modelObstacles);
+    meshObstacles.push(...registerCollisionMeshes(modelObstacles, new Set(pettakere.walkableMeshes)));
+    aabbs.push(...colliders);
+    for (const panel of pettakere.interactiveObjects) {
+      const bounds = new THREE.Box3().setFromObject(panel);
+      if (bounds.isEmpty()) continue;
+      const name = panel.name.replace(/\.\d{3}$/, '');
+      const id = name === 'Panel_Utama_Babirusa'
+        ? 'petta_kere_rock_art_babirusa'
+        : name === 'Panel_Samping_Cap_Tangan'
+          ? 'petta_kere_hand_stencils'
+          : 'petta_kere_pigment_panel';
+      interaction.register({
+        id,
+        hitMesh: panel,
+        anchorWorldPos: bounds.getCenter(new THREE.Vector3()),
+        inspectCamPos: bounds.getCenter(new THREE.Vector3()).add(new THREE.Vector3(0.4, 0.2, 2.2)),
+        inspectLookAt: bounds.getCenter(new THREE.Vector3()),
+        maxDistance: 5.2,
+        payload: {
+          id,
+          title: name === 'Panel_Utama_Babirusa' ? 'Panel figur babirusa' : name === 'Panel_Samping_Cap_Tangan' ? 'Panel cap tangan' : 'Papan informasi Leang Pettakere',
+          category: 'Papan Informasi',
+          classification: 'Fakta Arkeologi Terverifikasi',
+          summary: 'Amati panel seni cadas dari jalur pengunjung dan catat pengamatan tanpa menyentuh permukaan.',
+          detail: 'Gunakan konteks gambar, pigmen, dan permukaan batu untuk membedakan hasil pengamatan dari penafsiran.',
+          visualType: 'hand_stencil',
+          actionLabel: 'Tambahkan Kartu FYI',
+        },
+      });
+    }
+    const checkpoint = pettakere.navigationWaypoints[pettakere.navigationWaypoints.length - 1]?.position;
+    if (checkpoint) {
+      const hit = createInvisibleHitbox(2.4, 2, 2.4);
+      hit.position.copy(checkpoint).add(new THREE.Vector3(0, 1, 0));
+      root.add(hit);
+      interaction.register({
+        id: 'l2_pettakere_checkpoint', hitMesh: hit, anchorWorldPos: hit.position.clone(),
+        inspectCamPos: hit.position.clone().add(new THREE.Vector3(0, 1, 2.6)), inspectLookAt: hit.position.clone(), maxDistance: 4.5,
+        payload: { id: 'l2_pettakere_checkpoint', title: 'Gerbang Lorong Altar', category: 'Mekanisme Kuno', classification: 'Catatan Ekspedisi (Fiksi)', summary: 'Aliran dan gema dari stalaktit menunjukkan jalur aman menuju ruang altar.', detail: 'Setelah obor damar dinyalakan dan gema dikenali, Tari dapat melewati pintu batu.', visualType: 'karst_info', actionLabel: 'Masuki ruang altar' },
+        onTrigger: () => {
+          const required = ['river_torches', 'river_acoustic', 'toala_vision'];
+          const state = ctx.getState();
+          const missing = required.some((objective) => !state.completedObjectives.includes(objective));
+          if (missing) return;
+          ctx.onTriggerTransition(3, 'RUANG ALTAR', 'Temukan Profesor Hadi dan hadapi Kalingga.');
+        },
+      });
+    }
+    interaction.retainOnly(['l2_torch_1', 'l2_stalactite_1', 'l2_stalactite_2', 'l2_stalactite_3', 'l2_stalactite_4', 'l2_pettakere_checkpoint']);
+    void playerCollisionMeshes;
+  }, computeLevel2GroundHeight);
+  root.add(pettakere.group);
   obstacleMeshes.push(boulderMesh);
+
+  // Tropical trees & palms
+  const torch = new THREE.Group();
+  torch.name = 'Obor_Damar';
+  const torchStick = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 1.1, 7), mats.woodDark);
+  torchStick.position.y = 0.55;
+  const torchIsLit = ctx.getState().litTorchIds.includes('l2_torch_1');
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: torchIsLit ? 0xffe289 : 0xffaa45 }));
+  flame.position.y = 1.2;
+  const torchLight = new THREE.PointLight(0xffb35c, torchIsLit ? 1.2 : 0, 9, 2);
+  torchLight.position.y = 1.2;
+  torch.add(torchStick, flame, torchLight);
+  torch.position.set(1.8, 0, 18);
+  root.add(torch);
+  const torchHit = createInvisibleHitbox(1.2, 2, 1.2);
+  torchHit.position.set(1.8, 1, 18);
+  root.add(torchHit);
+  interaction.register({ id: 'l2_torch_1', hitMesh: torchHit, anchorWorldPos: torchHit.position.clone(), inspectCamPos: torchHit.position.clone().add(new THREE.Vector3(0.5, 0.4, 2)), inspectLookAt: torchHit.position.clone(), maxDistance: 3.8, payload: { id: 'l2_torch_1', title: 'Obor Getah Damar', category: 'Perbekalan', classification: 'Catatan Ekspedisi (Fiksi)', summary: 'Obor tradisional menerangi lorong tanpa menguras baterai senter.', detail: 'Nyalakan obor sebelum mengikuti gema sungai bawah tanah.', visualType: 'journal', actionLabel: 'Nyalakan obor' }, onTrigger: () => { flame.material.color.setHex(0xffe289); torchLight.intensity = 1.2; } });
 
   // Tropical trees & palms
   const trees: Array<[number, number, number]> = [
@@ -550,44 +635,40 @@ export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
   const monHit = createInvisibleHitbox(1.9, 2.2, 1.9);
   monHit.position.set(monX, monY + 1.2, monZ);
   root.add(monHit);
-  interaction.register({
-    id: 'l2_monument_puzzle',
-    hitMesh: monHit,
-    anchorWorldPos: new THREE.Vector3(monX, monY + 1.35, monZ),
-    inspectCamPos: new THREE.Vector3(monX, monY + 2.15, monZ + 2.8),
-    inspectLookAt: new THREE.Vector3(monX, monY + 1.35, monZ),
-    maxDistance: 4.8,
-    payload: {
-      id: 'l2_monument_puzzle',
-      title: 'Monumen Sintesis Kepingan I: JEJAK',
-      category: 'Mekanisme Kuno',
-      classification: 'Catatan Ekspedisi (Fiksi)',
-      summary: 'Altar sintesis pengetahuan Lembah Karst Maros menuju pintu Leang Pettae.',
-      detail:
-        'Setelah memindai titik penelitian dan memverifikasi sampel di Panel Riset [N], selesaikan rangkaian teka-teki sintesis untuk memperoleh Kepingan Pengetahuan I: JEJAK.',
-      visualType: 'karst_info',
-      actionLabel: 'Mulai Sintesis Kepingan JEJAK',
-      puzzleId: 'puzzle_l2_karst_synthesis',
-      validationTarget: 'puzzle_l2_karst_synthesis',
-    },
+  const acousticNotes: Array<{ note: string; offset: [number, number, number] }> = [
+    { note: 'drop', offset: [-1.8, 0, 0] }, { note: 'low', offset: [-0.6, 0, 0] },
+    { note: 'high', offset: [0.6, 0, 0] }, { note: 'low', offset: [1.8, 0, 0] },
+  ];
+  acousticNotes.forEach(({ note, offset }, index) => {
+    const stalactite = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.45, 7), mats.stonePedestal);
+    stalactite.rotation.x = Math.PI;
+    stalactite.position.set(monX + offset[0], monY + 3.25, monZ + offset[2]);
+    stalactite.castShadow = true;
+    root.add(stalactite);
+    const hit = createInvisibleHitbox(0.8, 1, 0.8);
+    hit.position.set(stalactite.position.x, monY + 2.25, stalactite.position.z);
+    root.add(hit);
+    const id = `l2_stalactite_${index + 1}`;
+    interaction.register({ id, hitMesh: hit, anchorWorldPos: hit.position.clone(), inspectCamPos: hit.position.clone().add(new THREE.Vector3(0.4, 0.5, 1.8)), inspectLookAt: hit.position.clone(), maxDistance: 3.5, payload: { id, title: `Stalaktit bernada ${index + 1}`, category: 'Mekanisme Kuno', classification: 'Catatan Ekspedisi (Fiksi)', summary: 'Bentuk dan tetesan air memberi nada yang berbeda.', detail: 'Ketuk dalam pola gema yang Tari dengar di aliran sungai.', visualType: 'journal', actionLabel: 'Ketuk stalaktit' } });
   });
 
   root.updateMatrixWorld(true);
-  const meshObstacles = registerCollisionMeshes(obstacleMeshes);
+  meshObstacles.push(...registerCollisionMeshes(obstacleMeshes));
 
   return {
     levelId: 2,
     root,
     collisionWorld: {
-      aabbs: [],
+      aabbs,
       cylinders,
       meshObstacles,
-      bounds: { minX: -24, maxX: 24, minZ: -26, maxZ: 30 },
+      walkableMeshes: pettakere.walkableMeshes,
+      bounds: { minX: -24, maxX: 24, minZ: -38, maxZ: 30 },
       getGroundHeight: computeLevel2GroundHeight,
     },
     cameraObstacleMeshes: meshObstacles,
     caveZones: [
-      { id: 'l2_east_grotto', x: 9.6, z: -4.5, innerRadius: 2.6, outerRadius: 6.8 },
+      { id: 'l2_pettakere_approach', x: 0, z: -31, innerRadius: 3.5, outerRadius: 10 },
       { id: 'l2_west_hidden_cleft', x: -11.4, z: -7.2, innerRadius: 2.2, outerRadius: 5.5 },
     ],
     titleFocusCenter: new THREE.Vector3(0, 1.5, 4),
@@ -613,6 +694,10 @@ export function buildLevel02(ctx: LevelBuildContext): BuiltLevel {
         monument.dialRing.rotation.z = elapsed * 0.45;
       }
     },
-    dispose: () => disposeObjectTree(root),
+    dispose: () => {
+      root.remove(pettakere.group);
+      pettakere.dispose();
+      disposeObjectTree(root);
+    },
   };
 }

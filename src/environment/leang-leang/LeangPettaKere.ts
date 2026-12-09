@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AABBCollider } from '../../player/Collision';
 import { computeLevel1GroundHeight } from '../../player/Collision';
 import type { FacilityConfig } from './SiteLayoutConfig';
-import { getSiteGroundHeight } from './SiteTerrain';
 
 const CAVE_MODEL_URL = '/models/LeangPettakere.glb';
 const WALKABLE_NAME = /^(Anak_Tangga_|Lantai_Platform_|Lantai_Gua_Segmen_|Pelat_Lantai_Mulut_Gua$)/i;
@@ -45,12 +44,13 @@ export class LeangPettaKere {
       colliders: AABBCollider[],
       playerCollisionMeshes: THREE.Mesh[],
     ) => void,
+    private readonly groundHeightAt: (x: number, z: number) => number = computeLevel1GroundHeight,
   ) {
     this.group.name = 'LeangPettaKere_Combined_GLTF';
     this.modelRoot.name = 'LeangPettaKere_AuthoredModelRoot';
     this.group.position.set(
       config.position[0],
-      getSiteGroundHeight(config.position[0], config.position[2]),
+      groundHeightAt(config.position[0], config.position[2]),
       config.position[2],
     );
     this.group.rotation.set(config.rotation[0], config.rotation[1], config.rotation[2]);
@@ -152,7 +152,7 @@ export class LeangPettaKere {
     const baseBounds = new THREE.Box3();
     for (const mesh of lowerMeshes) baseBounds.union(new THREE.Box3().setFromObject(mesh));
     const baseCenter = baseBounds.getCenter(new THREE.Vector3());
-    const groundY = computeLevel1GroundHeight(baseCenter.x, baseCenter.z);
+    const groundY = this.groundHeightAt(baseCenter.x, baseCenter.z);
     this.group.position.y += groundY - baseBounds.min.y;
     this.group.updateMatrixWorld(true);
   }
@@ -161,7 +161,6 @@ export class LeangPettaKere {
     const candidateNames = [
       ['Panel_Utama_Babirusa'],
       ['Panel_Samping_Cap_Tangan'],
-      ['Papan_Nama_Plat', 'Panel_Plat_Biru', 'Papan_Nama_Teks'],
     ];
     for (const names of candidateNames) {
       let found: THREE.Mesh | null = null;
@@ -217,7 +216,7 @@ export class LeangPettaKere {
     if (forward.lengthSq() < 1e-6) forward.set(1, 0, 0);
     forward.normalize();
     this.caveApproachSpawn.position.copy(firstCenter).addScaledVector(forward, -1.8);
-    this.caveApproachSpawn.position.y = computeLevel1GroundHeight(
+    this.caveApproachSpawn.position.y = this.groundHeightAt(
       this.caveApproachSpawn.position.x,
       this.caveApproachSpawn.position.z,
     );

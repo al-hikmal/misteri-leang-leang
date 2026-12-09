@@ -21,19 +21,22 @@ import {
 import { computeExpeditionEvaluation } from '../systems/EvaluationSystem';
 import { consumeContextHint, type HintResponse } from '../systems/HintSystem';
 import { InteractionSystem, type InteractablePayload } from '../systems/Interaction';
+import { getActiveMissionGuidance, getContextualMissionHint, getObjectivesForInteraction, type MissionGuidance } from '../systems/MissionGuidance';
+import { NavigationTrailSystem } from '../systems/NavigationTrail';
 import { addInventoryItem } from '../systems/Inventory';
 import { addJournalEntry } from '../systems/Journal';
 import { getPrimaryObjectiveLabel, validateObjectivePrerequisites } from '../systems/QuestManager';
+import { completeStoryObjective, setStoryEnding, STORY_OBJECTIVES } from '../systems/StoryProgression';
+import { isStoryPuzzleSolution } from '../systems/StoryPuzzles';
+import { getGateQuiz } from '../data/gateQuizzes';
+import type { FinalDecision } from './GameState';
+import { createNpcDialogue, type NpcDialogue, type NpcId } from '../systems/DialogueSystem';
 import {
   evaluateAndApplySampleAnalysis,
   getSampleByInteractableId,
   type AnalyzeSampleResult,
 } from '../systems/ResearchSystem';
-import {
-  applyPersistentArchiveProfile,
-  extractPersistentArchiveProfile,
-  SaveManager,
-} from '../systems/SaveManager';
+import { SaveManager } from '../systems/SaveManager';
 import { GameLoop } from './GameLoop';
 import {
   calculateScoreAward,
@@ -69,6 +72,11 @@ export interface HudSnapshot {
     title: string;
     subtitle: string;
   } | null;
+  activeDialogue: NpcDialogue | null;
+  activeStoryVision: boolean;
+  missionGuidance: MissionGuidance | null;
+  navigationDistance: number;
+  navigationBearing: number;
 }
 
 export interface StartRunOptions {
@@ -94,6 +102,7 @@ export class Game {
   private readonly player: PlayerController;
   private readonly levelManager: LevelManager;
   private readonly loop: GameLoop;
+  private readonly navigationTrail: NavigationTrailSystem;
 
   private inspectedPayload: InteractablePayload | null = null;
   private activePuzzleId: string | null = null;
@@ -104,14 +113,18 @@ export class Game {
   private hudSyncTimer = 0;
   private saveTimer = 0;
   private auxiliaryModalOpen = false;
+  private activeDialogue: NpcDialogue | null = null;
+  private activeStoryVision = false;
+  private acousticInput: string[] = [];
+  private locationScanTimer = 0;
 
   constructor(
     container: HTMLElement,
     private onHudUpdate: (snapshot: HudSnapshot) => void,
-    private onOpenModal: (modal: 'inventory' | 'journal' | 'map' | 'research' | 'none') => void,
+    private onOpenModal: (modal: 'inventory' | 'journal' | 'map' | 'none') => void,
     initialSavedState?: GameStateData | null,
   ) {
-    this.state = initialSavedState ? { ...initialSavedState } : createInitialGameState('explorer', 1);
+    this.state = initialSavedState ? { ...initialSavedState, navigationEnabled: initialSavedState.navigationEnabled ?? true } : createInitialGameState('explorer', 0);
 
     this.rendererManager = new RendererManager(container, this.state.graphicsSettings);
     this.textureManager = new TextureManager(this.rendererManager.effectiveConfig.maxAnisotropyCap);
@@ -127,12 +140,12 @@ export class Game {
     this.interaction.attachPointer(this.rendererManager.renderer.domElement, (entry) => {
       if (this.phase === 'playing') this.inspectById(entry.id);
     });
-    this.player = new PlayerController(this.rendererManager.renderer.domElement, this.materials, {
+    this.player = new PlayerController(this.rendererManager.renderer.domElement, {
       onInteract: () => this.triggerInteraction(),
       onToggleFlashlight: () => this.toggleFlashlight(),
       onRechargeFlashlight: () => this.useBatteryCell(),
       onUseHint: () => this.useHint(0),
-      onToggleResearch: () => this.handleShortcutModal('research'),
+      onToggleNavigation: () => this.toggleNavigation(),
       onToggleInventory: () => this.handleShortcutModal('inventory'),
       onToggleJournal: () => this.handleShortcutModal('journal'),
       onToggleMap: () => this.handleShortcutModal('map'),
@@ -158,6 +171,7 @@ export class Game {
     );
 
     this.loadLevelScene(this.state.currentLevel, false);
+    this.navigationTrail = new NavigationTrailSystem(this.rendererManager.scene);
     this.rendererManager.prewarmShaders();
     this.rendererManager.onAfterResize = () => {
       if (this.levelManager.current) {
@@ -199,13 +213,23 @@ export class Game {
 
   public startNewGame(
     difficulty: DifficultyId,
-    levelId = 1,
+    levelId = 0,
     options: StartRunOptions = {},
   ): void {
     this.audio.unlock();
-    const profile = extractPersistentArchiveProfile(this.state);
-    const fresh = createInitialGameState(difficulty, levelId);
-    this.state = applyPersistentArchiveProfile(fresh, profile);
+    const previousState = this.state;
+    levelId = 1;
+    const fresh = createInitialGameState(difficulty, 0);
+    this.state = {
+      ...fresh,
+      graphicsSettings: { ...previousState.graphicsSettings },
+      audioSettings: { ...previousState.audioSettings },
+      deviceMode: previousState.deviceMode,
+      ...(previousState.gameCompleted ? {
+        replayVariants: { ...previousState.replayVariants },
+        levelClearStats: { ...previousState.levelClearStats },
+      } : {}),
+    };
 
     if (typeof options.variantIndex === 'number') {
       this.state.replayVariants = {
@@ -227,6 +251,8 @@ export class Game {
 
     this.inspectedPayload = null;
     this.activePuzzleId = null;
+    this.activeDialogue = null;
+    this.activeStoryVision = false;
     this.restorePerspective = 'firstPerson';
     this.cameraManager.setMode('firstPerson');
     this.loadLevelScene(levelId, true);
@@ -236,15 +262,7 @@ export class Game {
     const variantNum = (this.state.replayVariants[levelId] ?? 0) + 1;
     const challengeSuffix = this.state.archaeologistChallengeActive ? ' · Mode Tantangan Arkeolog' : '';
 
-    this.showToast(
-      levelId === 0
-        ? `Prolog (Varian #${variantNum}${challengeSuffix}): Periksa jurnal lama di meja.`
-        : levelId === 2
-          ? `Lembah Karst Maros (Varian #${variantNum}${challengeSuffix}): Pindai riset & temukan Jalur Rahasia.`
-          : levelId === 3
-            ? `The Lost Archive (Varian #${variantNum}${challengeSuffix}): Analisis artefak & singkap Jalur Rahasia Barat.`
-            : `Ekspedisi dimulai (Varian #${variantNum}${challengeSuffix}). Pelajari papan info & ambil Peta.`,
-    );
+    this.showToast('Ekspedisi dimulai. Jelajahi kawasan, tenda, pos penjagaan, dan gua secara bebas.');
   }
 
   public replayLevel(
@@ -252,6 +270,7 @@ export class Game {
     variantIndex?: number,
     archaeologistChallenge = false,
   ): void {
+    if (!this.state.gameCompleted) return;
     const nextVariant =
       typeof variantIndex === 'number'
         ? variantIndex
@@ -267,7 +286,7 @@ export class Game {
     const saved = SaveManager.load();
     this.audio.unlock();
     if (saved) {
-      this.state = saved.state;
+      this.state = { ...saved.state, currentLevel: 1, highestUnlockedLevel: 1, navigationEnabled: saved.state.navigationEnabled ?? true };
       this.rendererManager.applyGraphicsSettings(this.state.graphicsSettings);
       this.audio.applySettings(this.state.audioSettings);
       this.loadLevelScene(this.state.currentLevel, false);
@@ -286,25 +305,19 @@ export class Game {
   }
 
   public jumpToLevel(levelId: number, difficulty?: DifficultyId): void {
+    // Kept for legacy menu callers: choosing a chapter never changes map or spawn.
     this.audio.unlock();
     if (difficulty) {
       this.state.currentDifficulty = difficulty;
     }
-    this.state.currentLevel = levelId;
-    this.state.highestUnlockedLevel = Math.max(this.state.highestUnlockedLevel, levelId);
-    if (levelId > 1) {
-      this.state.hasMap = true;
-      this.state.gateUnlocked = true;
-    }
-    if (levelId >= 3 && !this.state.collectedFragments.includes('JEJAK')) {
-      this.state.collectedFragments = [...this.state.collectedFragments, 'JEJAK'];
-    }
-    this.loadLevelScene(levelId, true);
+    this.state.currentLevel = 1;
+    this.loadLevelScene(1, false);
     SaveManager.save(this.state);
     this.setPhase('playing');
   }
 
   private loadLevelScene(levelId: number, resetToSpawn: boolean, previewForTitle = false): void {
+    levelId = 1;
     const built = this.levelManager.loadLevel(levelId);
     if (!previewForTitle) {
       this.state.currentLevel = levelId;
@@ -322,7 +335,7 @@ export class Game {
       caveAnchors: built.caveZones.map((z) => ({ x: z.x, z: z.z })),
       isSoftwareGl: this.rendererManager.isSoftwareGl,
     });
-    this.audio.setEnvironmentMode(levelId === 0 || levelId === 3 ? 'indoor' : 'outdoor');
+    this.audio.setEnvironmentMode('outdoor');
 
     const meta = LEVEL_METADATA.find((m) => m.id === levelId) ?? LEVEL_METADATA[1];
     if (resetToSpawn) {
@@ -487,7 +500,7 @@ export class Game {
     this.emitHud();
   }
 
-  private handleShortcutModal(modal: 'inventory' | 'journal' | 'map' | 'research'): void {
+  private handleShortcutModal(modal: 'inventory' | 'journal' | 'map'): void {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
     this.player.exitPointerLock();
@@ -504,6 +517,43 @@ export class Game {
         this.player.exitPointerLock();
       }
     }
+  }
+
+  public chooseDialogueOption(optionId: string): void {
+    if (!this.activeDialogue) return;
+    const option = this.activeDialogue.options.find((candidate) => candidate.id === optionId);
+    if (option?.questId && !this.state.completedQuests.includes(option.questId)) {
+      this.state.completedQuests = [...this.state.completedQuests, option.questId];
+      if (option.rewardBattery) {
+        this.state.batteryCells += 1;
+        this.showToast('Ardi memberi 1 sel baterai cadangan.');
+      }
+      SaveManager.save(this.state);
+    }
+    if (this.state.currentAct === 1 && this.activeDialogue?.npcId === 'dr_ratna') {
+      if (this.completeObjectiveAndAdvance('camp_baco_permit')) {
+        this.state.hasResearchPermit = true;
+        SaveManager.save(this.state);
+        this.showToast('Daeng Baco mengizinkan Tari memasuki area penelitian Pettae.');
+      } else this.showToast('Periksa jurnal, kompas, peta, senter UV, dan catatan merah sebelum meminta izin.');
+    }
+    if (this.activeDialogue?.npcId === 'kalingga' && optionId === 'observe_kalingga' && !this.state.discoveredClues.includes('kalingga_plan')) {
+      this.state.discoveredClues.push('kalingga_plan');
+      this.state.collectedHistoryFragments = [...new Set([...this.state.collectedHistoryFragments, 'kalingga_plan'])];
+      SaveManager.save(this.state);
+    }
+    if (this.activeDialogue?.npcId === 'kalingga' && optionId === 'taunt_kalingga') {
+      this.state.stealthAlert = 100;
+      this.showToast('Kalingga mendengar Tari! Gunakan tumpukan batu untuk memancing penjaga menjauh.');
+    }
+    this.closeDialogue();
+    if (option?.puzzleId) this.openPuzzle(option.puzzleId);
+  }
+
+  public closeDialogue(): void {
+    this.activeDialogue = null;
+    this.setModalOpen(false);
+    this.emitHud();
   }
 
   private handleEscape(): void {
@@ -539,7 +589,9 @@ export class Game {
       if (this.phase !== 'puzzle') this.showToast(locked.message);
       return locked;
     }
-    const response = consumeContextHint(this.state, this.activePuzzleId, puzzleStageIndex);
+    const response = this.activePuzzleId
+      ? consumeContextHint(this.state, this.activePuzzleId, puzzleStageIndex)
+      : this.consumeMissionHint();
     if (response.used) {
       this.audio.playInteractChime();
       SaveManager.save(this.state);
@@ -552,6 +604,22 @@ export class Game {
       this.emitHud();
     }
     return response;
+  }
+
+  private consumeMissionHint(): HintResponse {
+    const config = getDifficultyConfig(this.state.currentDifficulty);
+    if (config.hintsAvailable <= 0 || this.state.hintsRemaining <= 0) {
+      return { used: false, hintsRemaining: this.state.hintsRemaining, message: config.hintsAvailable <= 0 ? 'Mode Hardcore menonaktifkan petunjuk.' : 'Jatah petunjuk ekspedisi habis.' };
+    }
+    this.state.hintsRemaining = Math.max(0, this.state.hintsRemaining - 1);
+    this.state.hintsUsed += 1;
+    return { used: true, hintsRemaining: this.state.hintsRemaining, message: getContextualMissionHint(this.state) };
+  }
+
+  public toggleNavigation(): void {
+    this.state.navigationEnabled = !this.state.navigationEnabled;
+    SaveManager.save(this.state);
+    this.showToast(this.state.navigationEnabled ? 'Petunjuk jalur 3D diaktifkan.' : 'Petunjuk jalur 3D disembunyikan.');
   }
 
   public useBatteryCell(): void {
@@ -633,11 +701,70 @@ export class Game {
   }
 
   public openPuzzle(puzzleId: string): void {
+    if (puzzleId.startsWith('quiz_') || puzzleId.startsWith('puzzle_l')) {
+      this.showToast('Teka-teki ekspedisi versi lama sudah ditutup. Ikuti petunjuk cerita aktif.');
+      return;
+    }
     this.audio.unlock();
     this.inspectedPayload = null;
     this.activePuzzleId = puzzleId;
     this.cameraManager.endInspection(this.restorePerspective);
     this.setPhase('puzzle');
+  }
+
+  public submitStoryPuzzle(puzzleId: 'story_symbol_sequence' | 'story_acoustic_sequence' | 'story_altar_sequence', sequence: string[]): boolean {
+    if (this.phase !== 'puzzle' || this.activePuzzleId !== puzzleId) return false;
+    if (!isStoryPuzzleSolution(puzzleId, sequence)) {
+      this.recordPuzzleMistake();
+      return false;
+    }
+    const objective = puzzleId === 'story_symbol_sequence' ? 'pettae_symbols' : puzzleId === 'story_acoustic_sequence' ? 'river_acoustic' : 'altar_final_puzzle';
+    if (!this.completeObjectiveAndAdvance(objective)) return false;
+    this.state.solvedPuzzleIds = [...new Set([...this.state.solvedPuzzleIds, puzzleId])];
+    if (puzzleId === 'story_acoustic_sequence') {
+      this.activeStoryVision = true;
+      this.setModalOpen(true);
+    }
+    if (puzzleId === 'story_altar_sequence') this.state.ritualSequenceCorrect = true;
+    SaveManager.save(this.state);
+    this.closePuzzle(true);
+    if (puzzleId === 'story_altar_sequence') this.interaction.getEntry('l3_altar_puzzle')?.onTrigger?.();
+    this.showToast('Pola tepat. Mekanisme batu terbuka.');
+    return true;
+  }
+
+  public failAltarPuzzleTimer(): void {
+    if (this.state.currentAct !== 4 || this.state.gameCompleted) return;
+    this.state.currentAct = 5;
+    setStoryEnding(this.state, 'seal', true);
+    this.activePuzzleId = null;
+    SaveManager.save(this.state);
+    this.setPhase('gameover');
+  }
+
+  public closeStoryVision(): void {
+    if (!this.activeStoryVision) return;
+    this.activeStoryVision = false;
+    this.completeObjectiveAndAdvance('toala_vision');
+    this.state.collectedHistoryFragments = [...new Set([...this.state.collectedHistoryFragments, 'ritual_toala'])];
+    SaveManager.save(this.state);
+    this.setModalOpen(false);
+    this.showToast('Visi Toala tercatat di jurnal Tari. Jalan menuju ruang altar terbuka.');
+  }
+
+  private completeObjectiveAndAdvance(id: string): boolean {
+    if (!completeStoryObjective(this.state, id)) return false;
+    const actObjectives = [
+      ['camp_notebook', 'camp_compass', 'camp_map', 'camp_uv', 'camp_red_hand', 'camp_baco_permit'],
+      ['pettae_pig', 'pettae_uv_scan', 'pettae_symbols', 'pettae_camera'],
+      ['river_torches', 'river_acoustic', 'toala_vision'],
+      ['altar_rescue', 'altar_final_puzzle'],
+      ['final_decision'],
+    ][this.state.currentAct - 1];
+    if (actObjectives?.every((objective) => this.state.completedObjectives.includes(objective))) {
+      this.state.currentAct = Math.min(5, this.state.currentAct + 1) as GameStateData['currentAct'];
+    }
+    return true;
   }
 
   public closePuzzle(resumePlaying = true): void {
@@ -690,6 +817,30 @@ export class Game {
     const baseAward = Math.max(100, 250 - mistakesInRun * 25);
     this.state.score += calculateScoreAward(baseAward, this.state.currentDifficulty);
     this.audio.playDiscoveryFanfare();
+
+    const gateQuiz = getGateQuiz(puzzleId);
+    if (gateQuiz) {
+      this.activePuzzleId = null;
+      if (puzzleId === 'quiz_gate_lv1') {
+        this.state.gateUnlocked = true;
+        this.state.completedQuests = [...new Set([...this.state.completedQuests, 'l1_gate_puzzle'])];
+        this.state.highestUnlockedLevel = Math.max(this.state.highestUnlockedLevel, 1);
+        this.setPhase('playing');
+        this.showToast('Kuis lulus. Gerbang utama terbuka dan akses Taman Batu tersedia.');
+      } else if (puzzleId === 'quiz_stone_garden' || puzzleId === 'quiz_pettakere') {
+        const next = puzzleId === 'quiz_stone_garden' ? 2 : 3;
+        this.beginLevelTransition(next, next === 2 ? 'MISI 3 — LEANG PETTAKERE' : 'MISI 4 — LEANG PETTAE', gateQuiz.passMessage);
+      } else {
+        this.state.expeditionCompleted = true;
+        this.state.completedQuests = [...new Set([...this.state.completedQuests, 'l3_solve_archive'])];
+        this.state.unlockedAchievements = [...new Set([...this.state.unlockedAchievements, 'lost_archive_guardian'])];
+        this.recordLevelClearStats(3);
+        SaveManager.save(this.state);
+        this.setPhase('gameover');
+      }
+      SaveManager.save(this.state);
+      return;
+    }
 
     if (puzzleId === 'puzzle_l0_desk_cipher') {
       addInventoryItem(this.state, {
@@ -774,7 +925,7 @@ export class Game {
       SaveManager.save(this.state);
       this.setPhase('playing');
       this.showToast(
-        'Tantangan Arkeolog ditaklukkan! (+350 skor dasar) · Lanjutkan ke Altar Utama Sanctum.',
+        'Tantangan Arkeolog ditaklukkan! (+350 skor dasar) · Lanjutkan ke sintesis akhir ekspedisi.',
       );
       return;
     }
@@ -865,6 +1016,16 @@ export class Game {
     const entry = this.interaction.getEntry(entryId);
     if (!entry) return;
 
+    if (entryId.startsWith('npc_')) {
+      const npcId = entryId.slice(4) as NpcId;
+      this.player.clearInputs();
+      this.player.exitPointerLock();
+      this.activeDialogue = createNpcDialogue(npcId, this.state);
+      this.setModalOpen(true);
+      this.emitHud();
+      return;
+    }
+
     if (
       entry.payload.requiresFlashlight &&
       (!this.state.flashlightOn || this.state.flashlightBattery <= 0)
@@ -894,6 +1055,97 @@ export class Game {
     const id = payload.id;
     const entry = this.interaction.getEntry(id);
 
+    const acousticNotes: Record<string, { note: string; hz: number }> = {
+      l2_stalactite_1: { note: 'drop', hz: 261.63 },
+      l2_stalactite_2: { note: 'low', hz: 293.66 },
+      l2_stalactite_3: { note: 'high', hz: 349.23 },
+      l2_stalactite_4: { note: 'low', hz: 293.66 },
+    };
+    const acousticHit = acousticNotes[id];
+    if (acousticHit) {
+      this.audio.unlock();
+      this.audio.playResonantTone(acousticHit.hz);
+      this.acousticInput.push(acousticHit.note);
+      if (this.acousticInput.length === 4) {
+        if (isStoryPuzzleSolution('story_acoustic_sequence', this.acousticInput)) {
+          if (this.completeObjectiveAndAdvance('river_acoustic')) {
+            this.state.solvedPuzzleIds = [...new Set([...this.state.solvedPuzzleIds, 'story_acoustic_sequence'])];
+            this.activeStoryVision = true;
+            this.setModalOpen(true);
+            SaveManager.save(this.state);
+          } else this.showToast('Pola gema tepat, tetapi obor damar harus dinyalakan lebih dulu.');
+        } else {
+          this.recordPuzzleMistake();
+          this.showToast('Gema pecah. Urutan diulang dari stalaktit pertama.');
+        }
+        this.acousticInput = [];
+      } else this.showToast(`Nada stalaktit tercatat ${this.acousticInput.length}/4.`);
+      this.closeInspection(true);
+      return;
+    }
+
+    const storyObjectivesByInteractable: Record<string, string[]> = {
+      l0_journal: ['camp_notebook'],
+      l0_compass: ['camp_compass'],
+      l0_photo_map: ['camp_map'],
+      l0_uv_flashlight: ['camp_uv'],
+      l0_red_hand_note: ['camp_red_hand'],
+      leang_pettae_artwork: ['pettae_pig'],
+      l1_uv_handprint: ['pettae_uv_scan'],
+      l1_symbol_mechanism: ['pettae_symbols'],
+      l1_hadi_camera: ['pettae_camera'],
+      l2_station_1: ['river_torches'],
+      l2_torch_1: ['river_torches'],
+      l2_monument_puzzle: ['river_acoustic'],
+      l2_hidden_relic: ['toala_vision'],
+      l3_professor_hadi: ['altar_rescue'],
+    };
+    const storyObjectives = payload.puzzleId ? [] : [...(storyObjectivesByInteractable[id] ?? [])];
+    if (id === 'leang_pettae_artwork' && this.state.completedObjectives.includes('pettae_pig') && this.state.flashlightOn) {
+      storyObjectives.push('pettae_uv_scan');
+    }
+    if (storyObjectives.length) {
+      let changed = false;
+      for (const objective of storyObjectives) {
+        changed = this.completeObjectiveAndAdvance(objective) || changed;
+        const historyFragmentByObjective: Record<string, string> = {
+          pettae_uv_scan: 'cap_tangan_merah',
+          pettae_camera: 'rekaman_hadi',
+          toala_vision: 'ritual_toala',
+        };
+        const fragment = historyFragmentByObjective[objective];
+        if (fragment && !this.state.collectedHistoryFragments.includes(fragment)) this.state.collectedHistoryFragments.push(fragment);
+        if (objective === 'altar_final_puzzle') this.state.ritualSequenceCorrect = true;
+        const storyItem = objective.replace('camp_', '');
+        if (id.startsWith('l0_') && !this.state.collectedStoryItems.includes(storyItem)) {
+          this.state.collectedStoryItems.push(storyItem);
+          const itemNames: Record<string, { name: string; category: 'document' | 'equipment'; iconKey: string }> = {
+            notebook: { name: 'Jurnal Profesor Hadi', category: 'document', iconKey: 'journal' },
+            compass: { name: 'Kompas Tua', category: 'equipment', iconKey: 'compass' },
+            map: { name: 'Peta Topografi Leang-Leang', category: 'document', iconKey: 'map' },
+            uv: { name: 'Senter UV', category: 'equipment', iconKey: 'flashlight' },
+            red_hand: { name: 'Catatan Cap Tangan Merah', category: 'document', iconKey: 'journal' },
+          };
+          const item = itemNames[storyItem];
+          if (item) addInventoryItem(this.state, { id: `story_${storyItem}`, name: item.name, category: item.category, description: `Perlengkapan penting untuk menelusuri hilangnya Profesor Hadi.`, acquiredAtLevel: 0, iconKey: item.iconKey });
+          if (storyItem === 'map') this.state.hasMap = true;
+          if (['compass', 'red_hand', 'camera'].includes(storyItem) && !this.state.discoveredClues.includes(storyItem)) this.state.discoveredClues.push(storyItem);
+          addJournalEntry(this.state, { id: `story_journal_${storyItem}`, title: item?.name ?? payload.title, classification: 'Catatan Ekspedisi (Fiksi)', levelId: this.state.currentLevel, summary: payload.summary, detail: payload.detail, discoveredAt: `Babak ${this.state.currentAct}` });
+          if (storyItem === 'map') this.state.hasMap = true;
+          if (['compass', 'red_hand', 'camera'].includes(storyItem) && !this.state.discoveredClues.includes(storyItem)) this.state.discoveredClues.push(storyItem);
+          addJournalEntry(this.state, { id: `story_journal_${storyItem}`, title: item?.name ?? payload.title, classification: 'Catatan Ekspedisi (Fiksi)', levelId: this.state.currentLevel, summary: payload.summary, detail: payload.detail, discoveredAt: `Babak ${this.state.currentAct}` });
+        }
+      }
+      if (changed) SaveManager.save(this.state);
+      if (id.startsWith('l2_torch_') && !this.state.litTorchIds.includes(id)) this.state.litTorchIds.push(id);
+    }
+
+    if (id === 'l0_depart_door' && !this.state.hasResearchPermit) {
+      this.closeInspection(true);
+      this.showToast('Daeng Baco belum memberi izin masuk. Temui penjaga di pos terlebih dahulu.');
+      return;
+    }
+
     // 1. Validate strict prerequisites if this interactable gates a puzzle or transition
     if (payload.validationTarget) {
       const check = validateObjectivePrerequisites(this.state, payload.validationTarget);
@@ -916,6 +1168,13 @@ export class Game {
     // 2. Open progressive multi-stage puzzle if assigned
     if (payload.puzzleId) {
       this.openPuzzle(payload.puzzleId);
+      return;
+    }
+
+    if (storyObjectives.length > 0 || ['l0_depart_door', 'l2_pettakere_checkpoint', 'l3_professor_hadi', 'l3_altar_puzzle', 'l3_distraction', 'l4_relic_decision'].includes(id)) {
+      SaveManager.save(this.state);
+      this.closeInspection(true);
+      entry?.onTrigger?.();
       return;
     }
 
@@ -1025,9 +1284,7 @@ export class Game {
       this.state.completedQuests = [...this.state.completedQuests, 'l3_scan_stations'];
     }
 
-    const boardsRead = ['l1_board_welcome', 'l1_board_rockart', 'l1_board_karst'].every((bid) =>
-      this.state.collectedResearchItems.includes(bid),
-    );
+    const boardsRead = true; // Welcome and roadside information signs were removed from the environment.
     if (boardsRead && !this.state.unlockedAchievements.includes('field_scholar')) {
       this.state.unlockedAchievements = [...this.state.unlockedAchievements, 'field_scholar'];
       this.state.score += calculateScoreAward(100, this.state.currentDifficulty);
@@ -1050,38 +1307,25 @@ export class Game {
   }
 
   private beginLevelTransition(targetLevel: number, title: string, subtitle: string): void {
-    if (this.phase === 'transition') return;
-    if (this.state.currentLevel === 1 && targetLevel === 2) {
-      if (!this.state.completedQuests.includes('l1_pass_gate')) {
-        this.state.completedQuests = [...this.state.completedQuests, 'l1_pass_gate'];
-      }
-      if (!this.state.unlockedAchievements.includes('beyond_the_gate')) {
-        this.state.unlockedAchievements = [...this.state.unlockedAchievements, 'beyond_the_gate'];
-      }
-      this.state.score += calculateScoreAward(200, this.state.currentDifficulty);
-    }
-    this.state.highestUnlockedLevel = Math.max(this.state.highestUnlockedLevel, targetLevel);
-    this.transitionInfo = { targetLevel, title, subtitle };
+    void targetLevel;
     this.audio.playDiscoveryFanfare();
     SaveManager.save(this.state);
-    this.setPhase('transition');
+    this.showToast(`Tempat baru terbuka untuk dijelajahi. ${title} · ${subtitle}`);
   }
 
   public completeLevelTransition(): void {
-    if (!this.transitionInfo) return;
-    const nextLevel = this.transitionInfo.targetLevel;
     this.transitionInfo = null;
-    this.loadLevelScene(nextLevel, true);
-    if (nextLevel === 3 && this.state.flashlightBattery > 5) {
-      this.state.flashlightOn = true;
-    }
     SaveManager.save(this.state);
-    this.setPhase('playing');
-    this.showToast(
-      nextLevel === 3
-        ? 'Memasuki Level 3: The Lost Archive — Nyalakan Senter [F] untuk menyingkap Jalur Rahasia.'
-        : `Memasuki Level ${nextLevel}`,
-    );
+    if (this.phase === 'transition') this.setPhase('playing');
+  }
+  public chooseFinalDecision(decision: Exclude<FinalDecision, null>): void {
+    if (this.state.currentAct !== 5 || this.state.endingType) return;
+    const ending = setStoryEnding(this.state, decision);
+    if (!ending) return;
+    this.state.completedObjectives = [...new Set([...this.state.completedObjectives, 'final_decision'])];
+    SaveManager.save(this.state);
+    this.audio.playDiscoveryFanfare();
+    this.setPhase('gameover');
   }
 
   public showToast(msg: string): void {
@@ -1157,6 +1401,26 @@ export class Game {
       yaw: this.player.yaw,
     };
 
+    if (this.phase === 'playing') {
+      this.locationScanTimer -= dt;
+      if (this.locationScanTimer <= 0) {
+        this.locationScanTimer = 1.1;
+        const p = this.player.position;
+        const discoveries: Array<{ id: string; x: number; z: number; radius: number; title: string }> = [
+          { id: 'discovery_research_tent', x: -28, z: 23, radius: 11, title: 'Tenda penelitian Profesor Hadi ditemukan.' },
+          { id: 'discovery_leang_pettae', x: 38.5, z: -40, radius: 16, title: 'Leang Pettae ditandai pada peta.' },
+          { id: 'discovery_leang_pettakere', x: 41, z: -84, radius: 19, title: 'Leang Pettakere dan jalur sungainya ditemukan.' },
+          { id: 'discovery_altar', x: 39, z: -114, radius: 17, title: 'Ruang terdalam karst ditemukan.' },
+        ];
+        const found = discoveries.find((item) => !this.state.discoveredClues.includes(item.id) && Math.hypot(p.x - item.x, p.z - item.z) <= item.radius);
+        if (found) {
+          this.state.discoveredClues.push(found.id);
+          SaveManager.save(this.state);
+          this.showToast(found.title);
+        }
+      }
+    }
+
     // Flashlight battery drain
     const diffCfg = getDifficultyConfig(this.state.currentDifficulty);
     if (this.state.flashlightOn && this.phase === 'playing') {
@@ -1219,6 +1483,14 @@ export class Game {
       this.interaction.update(this.cameraManager.camera, this.player.position);
       level.update(dt, elapsed, this.player.position, this.state);
     }
+    this.navigationTrail.update(
+      dt,
+      elapsed,
+      this.player.position,
+      this.getMissionGuidance(),
+      level.collisionWorld,
+      this.state.navigationEnabled && this.phase === 'playing',
+    );
 
     // Periodic autosave every 6 seconds during gameplay
     this.saveTimer += dt;
@@ -1239,11 +1511,22 @@ export class Game {
 
   private emitHud(): void {
     const deg = computeCompassHeadingDegrees(this.player.yaw);
+    const missionGuidance = this.getMissionGuidance();
+    const entry = this.interaction.currentTarget;
+    const targetId = entry?.id;
+    const mappedObjectives = targetId ? getObjectivesForInteraction(targetId) : [];
+    const shouldHideCompleted = Boolean(targetId && (
+      this.state.collectedResearchItems.includes(targetId) ||
+      (mappedObjectives.length > 0 && mappedObjectives.every((id) => this.state.completedObjectives.includes(id)))
+    ));
+    const activePrompt = entry && !shouldHideCompleted ? {
+      ...entry.payload,
+      lockedReason: this.getInteractionLockReason(entry.id),
+    } : null;
     this.onHudUpdate({
       phase: this.phase,
       state: { ...this.state },
-      activePrompt:
-        this.phase === 'playing' ? (this.interaction.currentTarget?.payload ?? null) : null,
+      activePrompt: this.phase === 'playing' ? activePrompt : null,
       inspectedObject: this.phase === 'inspecting' ? this.inspectedPayload : null,
       activePuzzleId: this.phase === 'puzzle' ? this.activePuzzleId : null,
       compassDegrees: deg,
@@ -1253,11 +1536,35 @@ export class Game {
       fps: this.loop.currentFps,
       isPointerLocked: this.player.isPointerLocked,
       transitionInfo: this.transitionInfo,
+      activeDialogue: this.activeDialogue,
+      activeStoryVision: this.activeStoryVision,
+      missionGuidance,
+      navigationDistance: this.navigationTrail.distanceMeters || (missionGuidance ? this.player.position.distanceTo(missionGuidance.target) : 0),
+      navigationBearing: this.navigationTrail.bearingDegrees,
     });
+  }
+
+  private getInteractionLockReason(interactionId: string): string | undefined {
+    const objectiveIds = getObjectivesForInteraction(interactionId);
+    const objectives = STORY_OBJECTIVES.filter((objective) => objectiveIds.includes(objective.id));
+    const next = objectives.find((objective) => !this.state.completedObjectives.includes(objective.id));
+    if (!next) return undefined;
+    const unmet = next.requires.find((id) => !this.state.completedObjectives.includes(id));
+    if (unmet) return `Petunjuk ini terbuka setelah: ${STORY_OBJECTIVES.find((objective) => objective.id === unmet)?.title ?? 'objektif sebelumnya'}.`;
+    if (next.act > this.state.currentAct) return `Lanjutkan cerita hingga Babak ${next.act} untuk mengaktifkan interaksi ini.`;
+    return undefined;
+  }
+
+  private getMissionGuidance(): MissionGuidance | null {
+    const guidance = getActiveMissionGuidance(this.state);
+    if (!guidance?.interactionId) return guidance;
+    const entry = this.interaction.getEntry(guidance.interactionId);
+    return entry ? { ...guidance, target: entry.anchorWorldPos.clone() } : guidance;
   }
 
   public dispose(): void {
     this.loop.stop();
+    this.navigationTrail.dispose();
     this.levelManager.unloadCurrent();
     this.rendererManager.scene.remove(this.dustParticles.points);
     this.rendererManager.scene.remove(this.player.avatar.root);

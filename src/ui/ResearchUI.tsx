@@ -12,6 +12,7 @@ import {
   type AnalyzeSampleResult,
   type ResearchDiscipline,
 } from '../systems/ResearchSystem';
+import { getFyiCards } from '../data/fyiData';
 
 interface ResearchUIProps {
   state: GameStateData;
@@ -38,7 +39,7 @@ export const ResearchUI: React.FC<ResearchUIProps> = ({
   onAnalyzeArtifact,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'samples' | 'artifacts'>(
+  const [activeTab, setActiveTab] = useState<'samples' | 'artifacts' | 'fyi'>(
     state.collectedArtifactIds.length > 0 && state.analyzedArtifactIds.length < state.collectedArtifactIds.length
       ? 'artifacts'
       : 'samples',
@@ -69,6 +70,7 @@ export const ResearchUI: React.FC<ResearchUIProps> = ({
   const collectedArtifacts = ARTIFACTS_CATALOG.filter((a) =>
     state.collectedArtifactIds.includes(a.id),
   );
+  const fyiCards = getFyiCards(state.collectedFyiIds);
 
   const handleSubmitSample = (sampleId: string) => {
     const picked = selectedOptions[sampleId];
@@ -161,6 +163,9 @@ export const ResearchUI: React.FC<ResearchUIProps> = ({
               }`}
             >
               Analisis Artefak ({state.analyzedArtifactIds.length}/{state.collectedArtifactIds.length})
+            </button>
+            <button type="button" onClick={() => setActiveTab('fyi')} className={`px-3.5 py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${activeTab === 'fyi' ? 'bg-[#c89b4b] text-[#17130d]' : 'bg-[#242018] hover:bg-[#312b20] text-[#e3d9c6]'}`}>
+              Kartu FYI ({fyiCards.length})
             </button>
           </div>
 
@@ -468,6 +473,22 @@ export const ResearchUI: React.FC<ResearchUIProps> = ({
                 );
               })
             )}
+          </div>
+        )}
+
+        {activeTab === 'fyi' && (
+          <div className="overflow-y-auto archaeo-scroll flex flex-col gap-3 pr-1">
+            {fyiCards.length === 0 ? (
+              <div className="p-6 bg-[#211d16] border border-[#8e7446]/25 rounded-md text-center text-sm text-[#c7bca7]">Belum ada Kartu FYI. Amati objek kunci atau berbicara dengan pemandu di area aktif.</div>
+            ) : fyiCards.map((card) => (
+              <article key={card.id} className="p-4 bg-[#211d16] border border-[#8e7446]/30 rounded-md">
+                <div className="text-[10px] tracking-widest text-[#d6b16a]">{card.mission.toUpperCase()} · {card.category.toUpperCase()}</div>
+                <h3 className="text-sm font-semibold text-[#f3ece0] mt-1">{card.title}</h3>
+                <p className="text-xs text-[#d8cdb8] leading-relaxed mt-2">{card.summary}</p>
+                <p className="text-[11px] text-[#e3b967] mt-2">Untuk kuis: {card.quizHint}</p>
+                <div className="text-[10px] text-[#a89d86] mt-2">Sumber: {card.sourceLabel}</div>
+              </article>
+            ))}
           </div>
         )}
       </div>

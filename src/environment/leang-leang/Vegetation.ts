@@ -45,7 +45,6 @@ export class Vegetation {
       // Along western boundary
       { x: -44, z: -25, s: 1.4 },
       { x: -48, z: -45, s: 1.6 },
-      { x: -46, z: -68, s: 1.5 },
       { x: -42, z: -92, s: 1.7 },
       { x: -38, z: -115, s: 1.45 },
 

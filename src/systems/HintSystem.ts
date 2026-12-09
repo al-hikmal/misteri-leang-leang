@@ -76,18 +76,12 @@ export function consumeContextHint(
         message = 'Menuju pintu kayu di dinding utara ruang studi untuk berangkat ke Maros.';
       }
     } else if (state.currentLevel === 1) {
-      const boardsDone = ['l1_board_welcome', 'l1_board_rockart', 'l1_board_karst'].filter((id) =>
-        state.collectedResearchItems.includes(id),
-      ).length;
+      const boardsDone = 0;
       const darkDone = state.collectedResearchItems.includes('l1_dark_carving');
       const requiredAnalysis = getRequiredAnalysisTarget(1, state.currentDifficulty);
 
       if (boardsDone < cfg.requiredLevel1Boards) {
-        const nextBoard = !state.collectedResearchItems.includes('l1_board_welcome')
-          ? { x: 3.85, z: 17.5, name: 'Papan Informasi I' }
-          : !state.collectedResearchItems.includes('l1_board_rockart')
-            ? { x: 4.2, z: 6.4, name: 'Papan Informasi II' }
-            : { x: -4.2, z: 3.4, name: 'Papan Informasi III' };
+        const nextBoard = { x: -4.2, z: 3.4, name: 'Papan Geologi' };
         message = isCryptic
           ? 'Masih ada papan informasi lapangan di sepanjang jalan masuk yang belum didokumentasikan.'
           : `Pelajari ${nextBoard.name} (${bearingHint(px, pz, nextBoard.x, nextBoard.z)}).`;

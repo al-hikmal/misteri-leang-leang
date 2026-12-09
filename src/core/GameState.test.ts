@@ -10,13 +10,16 @@ import {
 import { deserializeSaveEnvelope, serializeSaveEnvelope } from '../systems/SaveManager';
 import { validateModManifestJson } from '../dlc/ModLoader';
 
-test('createInitialGameState initializes Level 1 with equipment and verified intro journal', () => {
-  const state = createInitialGameState('explorer', 1);
-  assert.equal(state.currentLevel, 1);
+test('createInitialGameState begins the new campaign in the prologue', () => {
+  const state = createInitialGameState('explorer', 0);
+  assert.equal(state.currentLevel, 0);
+  assert.equal(state.currentAct, 1);
   assert.equal(state.hasMap, false);
   assert.equal(state.gateUnlocked, false);
   assert.ok(state.inventory.some((i) => i.id === 'field_flashlight'));
-  assert.ok(state.journalEntries.some((j) => j.classification === 'Fakta Arkeologi Terverifikasi'));
+  assert.deepEqual(state.completedObjectives, []);
+  assert.equal(state.endingType, null);
+  assert.ok(state.journalEntries.some((j) => j.id === 'story_hadi_missing'));
 });
 
 test('difficulty score multipliers scale awards accurately', () => {
@@ -52,6 +55,20 @@ test('save serialization round-trips safely and merges defaults', () => {
   assert.equal(restored.state.hasMap, true);
   assert.equal(restored.state.score, 250);
   assert.equal(deserializeSaveEnvelope('{bad-json'), null);
+});
+
+test('legacy campaign saves migrate safely to a clean Act 1 prologue', () => {
+  const old = createInitialGameState('explorer', 3);
+  old.collectedFyiIds = ['fyi_m4_toala'];
+  old.completedQuests = ['l3_solve_archive'];
+  const migrated = deserializeSaveEnvelope(JSON.stringify({ version: 3, savedAt: '2026-01-01T00:00:00.000Z', state: old }));
+  assert.ok(migrated);
+  assert.equal(migrated.state.currentLevel, 0);
+  assert.equal(migrated.state.currentAct, 1);
+  assert.deepEqual(migrated.state.completedObjectives, []);
+  assert.deepEqual(migrated.state.collectedFyiIds, []);
+  assert.deepEqual(migrated.state.completedQuests, []);
+  assert.equal(migrated.state.hasResearchPermit, false);
 });
 
 test('mod loader rejects arbitrary script fields and accepts valid JSON manifest', () => {

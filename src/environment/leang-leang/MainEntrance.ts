@@ -8,8 +8,6 @@ const MODEL_URL = '/models/GerbangLeang-Leang.glb';
 // The asset's two towers are centered around local X=-2.35 and Z=-6.45698.
 // This root offset places their archway at the game's existing origin.
 const MODEL_OFFSET = new THREE.Vector3(2.35, 0, 6.45698);
-const ROAD_LENGTH_METERS = 160;
-const AUTHORED_ROAD_LENGTH_METERS = 60;
 const ROAD_MESH_NAMES = new Set(['Jalan_Aspal_Utama', 'Marka_Jalan_Memanjang', 'Zebra_Cross_Kiri']);
 
 export class MainEntrance {
@@ -21,7 +19,7 @@ export class MainEntrance {
 
   private disposed = false;
   private loadedScene: THREE.Group | null = null;
-  private gatePivot: THREE.Group | null = null;
+  private readonly gatePivots: THREE.Group[] = [];
 
   constructor(
     _mats: unknown,
@@ -58,7 +56,6 @@ export class MainEntrance {
     const pillars = new Set(['Menara_Gerbang_Kiri', 'Menara_Gerbang_Kanan']);
     const colliders: AABBCollider[] = [];
     const groundMeshes: THREE.Mesh[] = [];
-    let centerGate: THREE.Mesh | null = null;
     model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -73,16 +70,11 @@ export class MainEntrance {
         mesh.userData.collisionIgnore = true;
         groundMeshes.push(mesh);
       } else if (ROAD_MESH_NAMES.has(cleanName)) {
-        // Retain the authored asphalt, longitudinal marking, and crossing.
-        // Stretch the road/marking to the previously requested 160 m and
-        // align them to the centered game entrance. The GLB's upper asphalt
-        // surface is at +0.02 m; a further +0.02 m clears the terrain surface.
+        // Keep the supplied road geometry at its authored dimensions and
+        // align the entrance crossing to the existing game origin.
         mesh.userData.collisionIgnore = true;
         mesh.position.x = -MODEL_OFFSET.x;
         mesh.position.y += 0.02;
-        if (cleanName !== 'Zebra_Cross_Kiri') {
-          mesh.scale.x = ROAD_LENGTH_METERS / AUTHORED_ROAD_LENGTH_METERS;
-        }
       } else if (pillars.has(cleanName)) {
         // Keep the central arch open: only the two outer tower meshes block.
         mesh.userData.collisionIgnore = true;
@@ -96,11 +88,14 @@ export class MainEntrance {
             minY: bounds.min.y, maxY: bounds.max.y,
           });
         }
+      } else if (cleanName === 'Pagar_Gerbang_Tengah') {
+        mesh.userData.collisionIgnore = true;
+        this.createOpenDoubleGate(model, mesh);
+      } else if (mesh.name.startsWith('Gerbang_Daun_')) {
+        mesh.userData.collisionIgnore = false;
       } else {
         this.obstacleMeshes.push(mesh);
       }
-
-      if (cleanName === 'Pagar_Gerbang_Tengah') centerGate = mesh;
     });
 
     // Remove only the broad ground slab; road, markings and crossing remain.
@@ -109,7 +104,6 @@ export class MainEntrance {
       mesh.removeFromParent();
     }
 
-    if (centerGate) this.makeGateHinge(centerGate);
     this.group.updateMatrixWorld(true);
     for (const object of this.obstacleMeshes) {
       const mesh = object as THREE.Mesh;
@@ -122,21 +116,76 @@ export class MainEntrance {
     if (!this.disposed) this.onModelReady?.(this.obstacleMeshes, this.aabbs, this.cylinders);
   }
 
-  private makeGateHinge(gate: THREE.Mesh): void {
-    // The center gate panel's local left edge sits at world X≈-2.95 after
-    // MODEL_OFFSET. Attach preserves its imported world transform and PBRs.
-    this.group.updateMatrixWorld(true);
-    const hinge = new THREE.Group();
-    hinge.name = 'GerbangTengah_Hinge';
-    hinge.userData.dynamicCollisionBounds = true;
-    hinge.position.set(-2.95, 0, 0);
-    this.group.add(hinge);
-    this.group.updateMatrixWorld(true);
-    hinge.attach(gate);
-    this.gatePivot = hinge;
-    // Imported gate mesh moves with the hinge; dynamic bounds are refreshed
-    // by CollisionWorld when the player approaches it.
-    gate.userData.dynamicCollisionBounds = true;
+  private createOpenDoubleGate(assetRoot: THREE.Object3D, panel: THREE.Mesh): void {
+    const geometry = panel.geometry;
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds) return;
+    panel.updateMatrix();
+    const midX = (bounds.min.x + bounds.max.x) / 2;
+    const centerZ = (bounds.min.z + bounds.max.z) / 2;
+    const halves = [
+      { name: 'Gerbang_Daun_Kiri', min: bounds.min.x, max: midX, openAngle: 0.95 },
+      { name: 'Gerbang_Daun_Kanan', min: midX, max: bounds.max.x, openAngle: -0.95 },
+    ];
+
+    for (const half of halves) {
+      const leafGeometry = this.copyGateHalf(geometry, half.min, half.max, midX);
+      if (!leafGeometry) continue;
+      const hingeLocal = new THREE.Vector3(
+        half.name.endsWith('Kiri') ? bounds.min.x : bounds.max.x,
+        bounds.min.y,
+        centerZ,
+      );
+      const hingeInAsset = hingeLocal.clone().applyMatrix4(panel.matrix);
+      const toHinge = new THREE.Matrix4().makeTranslation(-hingeInAsset.x, -hingeInAsset.y, -hingeInAsset.z);
+      leafGeometry.applyMatrix4(toHinge.multiply(panel.matrix));
+      leafGeometry.computeBoundingBox();
+      leafGeometry.computeBoundingSphere();
+
+      const pivot = new THREE.Group();
+      pivot.name = `${half.name}_Engsel`;
+      pivot.position.copy(hingeInAsset);
+      const leaf = new THREE.Mesh(leafGeometry, panel.material);
+      leaf.name = half.name;
+      leaf.castShadow = true;
+      leaf.receiveShadow = true;
+      leaf.userData.collisionIgnore = false;
+      leaf.userData.disposeGeometry = true;
+      pivot.add(leaf);
+      assetRoot.add(pivot);
+      this.obstacleMeshes.push(leaf);
+      this.gatePivots.push(pivot);
+      pivot.rotation.y = half.openAngle;
+    }
+
+    panel.removeFromParent();
+    panel.geometry.dispose();
+  }
+
+  private copyGateHalf(source: THREE.BufferGeometry, minX: number, maxX: number, splitX: number): THREE.BufferGeometry | null {
+    const position = source.getAttribute('position');
+    const index = source.getIndex();
+    if (!position) return null;
+    const sourceIndex = index ? Array.from(index.array) : Array.from({ length: position.count }, (_, i) => i);
+    const chosen: number[] = [];
+    for (let i = 0; i + 2 < sourceIndex.length; i += 3) {
+      const a = sourceIndex[i]; const b = sourceIndex[i + 1]; const c = sourceIndex[i + 2];
+      const x = (position.getX(a) + position.getX(b) + position.getX(c)) / 3;
+      if (x >= minX && x <= maxX && (maxX <= splitX ? x <= splitX : x >= splitX)) chosen.push(a, b, c);
+    }
+    if (chosen.length === 0) return null;
+    const result = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(source.attributes)) {
+      const values: number[] = [];
+      for (const vertex of chosen) {
+        for (let component = 0; component < attribute.itemSize; component++) {
+          values.push(attribute.getComponent(vertex, component));
+        }
+      }
+      result.setAttribute(name, new THREE.Float32BufferAttribute(values, attribute.itemSize, attribute.normalized));
+    }
+    return result;
   }
 
   private setColorSpace(materialOrMaterials: THREE.Material | THREE.Material[]): void {
@@ -149,11 +198,12 @@ export class MainEntrance {
     }
   }
 
-  /** Opens the centered gate as the existing game objective is completed. */
-  public setGateOpenAlpha(alpha: number, _unlocked: boolean): void {
-    if (!this.gatePivot) return;
-    this.gatePivot.rotation.y = THREE.MathUtils.clamp(alpha, 0, 1) * 1.45;
-    this.gatePivot.updateMatrixWorld(true);
+  /** Keeps both gate leaves swung inward, clear of the central walk-through. */
+  public setGateOpenAlpha(_alpha: number, _unlocked: boolean): void {
+    for (const [index, pivot] of this.gatePivots.entries()) {
+      pivot.rotation.y = index === 0 ? 0.95 : -0.95;
+      pivot.updateMatrixWorld(true);
+    }
   }
 
   public dispose(): void {

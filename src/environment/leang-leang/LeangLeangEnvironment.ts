@@ -17,9 +17,9 @@ import { registerCollisionMeshes, type AABBCollider, type CylinderCollider } fro
 import { SiteLayout } from './SiteLayout';
 import { SiteTerrain, getSiteGroundHeight } from './SiteTerrain';
 import { MainEntrance } from './MainEntrance';
-import { BolaLeppangengGLB } from './BolaLeppangengGLB';
 import { InformationCenter } from './InformationCenter';
 import { FacilityBuildings } from './FacilityBuildings';
+import { BolaLeppangengGLB } from './BolaLeppangengGLB';
 import { StoneGarden } from './StoneGarden';
 import { BolaToana } from './BolaToana';
 import { LeangPettae } from './LeangPettae';
@@ -29,14 +29,6 @@ import { Vegetation } from './Vegetation';
 import { VisitorPaths } from './VisitorPaths';
 import { RiverAndBridge } from './RiverAndBridge';
 import { SITE_FACILITIES, SITE_BOUNDS, TOP_DOWN_CAMERA_CONFIG } from './SiteLayoutConfig';
-import {
-  disposeVisitorPathContext,
-  disposeVisitorStonePath,
-  isLegacyVisitorPathName,
-  loadVisitorStonePath,
-  removeLegacyVisitorPathMeshes,
-  type VisitorStonePathResult,
-} from './VisitorStonePath';
 
 export class LeangLeangEnvironment {
   public root: THREE.Group;
@@ -51,16 +43,15 @@ export class LeangLeangEnvironment {
   // Modular subsystem references
   public terrain: SiteTerrain;
   public entrance: MainEntrance;
-  public bolaLeppangeng: BolaLeppangengGLB;
   public informationCenter: InformationCenter;
   public facilityBuildings: FacilityBuildings;
+  public bolaLeppangeng: BolaLeppangengGLB;
   public stoneGarden: StoneGarden;
   public bolaToana: BolaToana;
   public leangPettae: LeangPettae;
   public leangPettaKere: LeangPettaKere;
   public riverAndBridge: RiverAndBridge;
   public visitorPaths: VisitorPaths;
-  public visitorStonePath: VisitorStonePathResult | null = null;
   public visitorStonePathReady!: Promise<void>;
   public vegetation: Vegetation;
   public karstLandscape: KarstLandscape;
@@ -93,21 +84,6 @@ export class LeangLeangEnvironment {
     this.obstacleMeshes.push(...this.entrance.obstacleMeshes);
 
     // 3. Phase 2: Architectural Facilities (A, B, C, E)
-    const bolaConfig = SITE_FACILITIES.bolaLeppangeng;
-    this.bolaLeppangeng = new BolaLeppangengGLB(
-      bolaConfig,
-      getSiteGroundHeight(bolaConfig.position[0], bolaConfig.position[2]),
-      (obstacles, colliders) => {
-        if (this.disposed) return;
-        this.obstacleMeshes.push(...obstacles);
-        this.meshObstacles.push(...registerCollisionMeshes(obstacles, new Set(this.bolaLeppangeng.walkableMeshes)));
-        this.walkableMeshes.push(...this.bolaLeppangeng.walkableMeshes);
-        this.aabbs.push(...colliders);
-      },
-    );
-    this.root.add(this.bolaLeppangeng.group);
-    this.obstacleMeshes.push(...this.bolaLeppangeng.obstacleMeshes);
-
     const infoConfig = SITE_FACILITIES.informationCenter;
     this.informationCenter = new InformationCenter(
       infoConfig,
@@ -126,6 +102,21 @@ export class LeangLeangEnvironment {
     this.facilityBuildings = new FacilityBuildings(mats, textures);
     this.root.add(this.facilityBuildings.group);
     this.obstacleMeshes.push(...this.facilityBuildings.obstacleMeshes);
+
+    const leppangengConfig = SITE_FACILITIES.bolaLeppangeng;
+    this.bolaLeppangeng = new BolaLeppangengGLB(
+      leppangengConfig,
+      getSiteGroundHeight(leppangengConfig.position[0], leppangengConfig.position[2]),
+      (obstacles, colliders) => {
+        if (this.disposed) return;
+        this.obstacleMeshes.push(...obstacles);
+        this.meshObstacles.push(...registerCollisionMeshes(obstacles, new Set(this.bolaLeppangeng.walkableMeshes)));
+        this.aabbs.push(...colliders);
+      },
+    );
+    this.root.add(this.bolaLeppangeng.group);
+    this.obstacleMeshes.push(...this.bolaLeppangeng.obstacleMeshes);
+    this.walkableMeshes.push(...this.bolaLeppangeng.walkableMeshes);
 
     this.bolaToana = new BolaToana(SITE_FACILITIES.bolaToana, (obstacles, walkableMeshes) => {
       if (this.disposed) return;
@@ -153,7 +144,10 @@ export class LeangLeangEnvironment {
     this.root.add(this.stoneGarden.group);
     this.obstacleMeshes.push(...this.stoneGarden.obstacleMeshes);
 
-    this.visitorPaths = new VisitorPaths();
+    this.visitorPaths = new VisitorPaths((walkableMeshes) => {
+      if (this.disposed) return;
+      this.walkableMeshes.push(...walkableMeshes);
+    });
     this.root.add(this.visitorPaths.group);
 
     this.vegetation = new Vegetation(mats, textures);
@@ -202,7 +196,6 @@ export class LeangLeangEnvironment {
     // only after all scene transforms have been applied.
     this.root.updateMatrixWorld(true);
     const walkableMeshes = new Set<THREE.Object3D>([
-      ...this.bolaLeppangeng.walkableMeshes,
       ...this.informationCenter.walkableMeshes,
       ...this.leangPettaKere.walkableMeshes,
     ]);
@@ -216,69 +209,7 @@ export class LeangLeangEnvironment {
       this.registerInteractableSites();
     }
 
-    this.visitorStonePathReady = this.loadVisitorStonePath();
-  }
-
-  /** Loads the visitor-path GLB, replaces its boards before render, and keeps only the stones. */
-  private async loadVisitorStonePath(): Promise<void> {
-    await Promise.all([
-      this.entrance.ready,
-      this.bolaLeppangeng.ready,
-      this.informationCenter.ready,
-      this.bolaToana.ready,
-      this.stoneGarden.ready,
-      this.leangPettae.ready,
-      this.leangPettaKere.ready,
-    ]);
-    if (this.disposed) return;
-
-    // Also purge any legacy path node already present in the rendered environment
-    // and its live collision/raycast lists before the replacement is attached.
-    removeLegacyVisitorPathMeshes(this.root);
-    this.removeLegacyPathReferences(this.obstacleMeshes);
-    this.removeLegacyPathReferences(this.meshObstacles);
-    this.removeLegacyPathReferences(this.walkableMeshes);
-    this.aabbs.splice(0, this.aabbs.length, ...this.aabbs.filter((collider) =>
-      !/papan_utama|papan_cabang|visitor[_\s-]?path|boardwalk/i.test(collider.id),
-    ));
-    this.cylinders.splice(0, this.cylinders.length, ...this.cylinders.filter((collider) =>
-      !/papan_utama|papan_cabang|visitor[_\s-]?path|boardwalk/i.test(collider.id),
-    ));
-
-    let loaded: Awaited<ReturnType<typeof loadVisitorStonePath>>;
-    try {
-      this.root.updateMatrixWorld(true);
-      loaded = await loadVisitorStonePath(undefined, {
-        collisionRoots: this.obstacleMeshes,
-        groundY: 0.02,
-        safetyClearance: 0.12,
-      });
-    } catch (error) {
-      console.error('Gagal memuat VisitorPath.glb untuk mengganti jalur papan.', error);
-      return;
-    }
-
-    const { scene, path } = loaded;
-    scene.remove(path.group);
-    disposeVisitorPathContext(scene);
-    if (this.disposed) {
-      disposeVisitorStonePath(path);
-      return;
-    }
-
-    this.root.add(path.group);
-    path.group.updateWorldMatrix(true, true);
-    for (const mesh of path.walkableMeshes) {
-      mesh.updateWorldMatrix(true, false);
-      mesh.userData.collisionBounds = new THREE.Box3().setFromObject(mesh);
-    }
-    this.walkableMeshes.push(...path.walkableMeshes);
-    this.visitorStonePath = path;
-  }
-
-  private removeLegacyPathReferences<T extends THREE.Object3D>(items: T[]): void {
-    const remaining = items.filter((object) => !isLegacyVisitorPathName(object.name));
-    items.splice(0, items.length, ...remaining);
+    this.visitorStonePathReady = this.visitorPaths.ready;
   }
 
   private setupColliders(): void {
@@ -294,7 +225,7 @@ export class LeangLeangEnvironment {
     if (!this.interaction) return;
 
     for (const fac of Object.values(SITE_FACILITIES)) {
-      if (fac.id === 'leang_pettae') continue;
+      if (fac.id === 'leang_pettae' || fac.id === 'bola_leppangeng') continue;
       const hitGeo = new THREE.BoxGeometry(2.5, 2.0, 2.5);
       const hitMat = new THREE.MeshBasicMaterial({ visible: false });
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
@@ -448,6 +379,28 @@ export class LeangLeangEnvironment {
     this.inspectionPins.visible = visible;
   }
 
+  /** Hides later cave missions from the entrance/garden mission and removes their colliders. */
+  public hideCaveMissions(): void {
+    this.leangPettae.group.visible = false;
+    this.leangPettaKere.group.visible = false;
+    void Promise.all([this.leangPettae.ready, this.leangPettaKere.ready]).then(() => {
+      if (this.disposed) return;
+      for (const id of this.pettaeInteractableIds) this.interaction?.unregister(id);
+      for (const id of this.pettaKereInteractableIds) this.interaction?.unregister(id);
+      this.pettaeInteractableIds.length = 0;
+      this.pettaKereInteractableIds.length = 0;
+      this.interaction?.unregister('site_leang_petta_kere');
+      const caveNodes = new Set<THREE.Object3D>();
+      this.leangPettae.group.traverse((node) => caveNodes.add(node));
+      this.leangPettaKere.group.traverse((node) => caveNodes.add(node));
+      for (const list of [this.obstacleMeshes, this.meshObstacles, this.walkableMeshes]) {
+        const keep = list.filter((node) => !caveNodes.has(node));
+        list.splice(0, list.length, ...keep);
+      }
+      this.aabbs.splice(0, this.aabbs.length, ...this.aabbs.filter((box) => !/petta|cave/i.test(box.id)));
+    });
+  }
+
   public getGroundHeight(
     x: number,
     z: number,
@@ -479,10 +432,10 @@ export class LeangLeangEnvironment {
     for (const id of this.pettaKereInteractableIds) this.interaction?.unregister(id);
     for (const id of this.pettaeInteractableIds) this.interaction?.unregister(id);
     this.entrance.dispose();
-    this.bolaLeppangeng.dispose();
     this.informationCenter.dispose();
     this.bolaToana.dispose();
-    if (this.visitorStonePath) disposeVisitorStonePath(this.visitorStonePath);
+    this.bolaLeppangeng.dispose();
+    this.visitorPaths.dispose();
     this.leangPettaKere.dispose();
     this.stoneGarden.dispose();
   }

@@ -6,6 +6,11 @@ interface TouchControlsProps {
   onMove: (x: number, forward: number) => void;
   onLook: (deltaX: number, deltaY: number) => void;
   onInteract: () => void;
+  onUseHint: () => void;
+  onToggleFlashlight: () => void;
+  onToggleNavigation: () => void;
+  navigationEnabled: boolean;
+  interactionLabel?: string;
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
@@ -14,6 +19,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onMove,
   onLook,
   onInteract,
+  onUseHint,
+  onToggleFlashlight,
+  onToggleNavigation,
+  navigationEnabled,
+  interactionLabel,
 }) => {
   const movePointer = useRef<number | null>(null);
   const lookPointer = useRef<number | null>(null);
@@ -60,6 +70,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         style={{ touchAction: 'none' }}
         onPointerDown={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           lookPointer.current = event.pointerId;
           lastLook.current = { x: event.clientX, y: event.clientY };
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -87,6 +98,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         style={{ touchAction: 'none' }}
         onPointerDown={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           movePointer.current = event.pointerId;
           event.currentTarget.setPointerCapture(event.pointerId);
           updateStick(event);
@@ -114,7 +126,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         type="button"
         disabled={!canInteract}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={onInteract}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onInteract();
+        }}
         aria-label={canInteract ? 'Berinteraksi (E)' : 'Dekati objek untuk berinteraksi'}
         className={`pointer-events-auto absolute right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] flex h-[4.4rem] w-[4.4rem] flex-col items-center justify-center rounded-full border-2 shadow-xl backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed ${
           canInteract
@@ -125,6 +141,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         <span className="font-display text-2xl font-bold leading-none">E</span>
         <span className="mt-1 text-[8px] font-bold tracking-wider">INTERAKSI</span>
       </button>
+
+      <div className="pointer-events-auto absolute right-3 bottom-[calc(6.4rem+env(safe-area-inset-bottom))] flex gap-2">
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggleFlashlight(); }} aria-label="Senter (F)" className="flex h-11 w-11 flex-col items-center justify-center rounded-full border border-[#d6b16a]/65 bg-[#161410]/85 text-[10px] font-bold text-[#f3e3b8]">☼<span>F</span></button>
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onUseHint(); }} aria-label="Petunjuk (H)" className="flex h-11 w-11 flex-col items-center justify-center rounded-full border border-[#d6b16a]/65 bg-[#161410]/85 text-[10px] font-bold text-[#f3e3b8]">?<span>H</span></button>
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggleNavigation(); }} aria-label="Jalur navigasi (N)" aria-pressed={navigationEnabled} className={`flex h-11 w-11 flex-col items-center justify-center rounded-full border text-[10px] font-bold text-[#f3e3b8] ${navigationEnabled ? 'border-[#55d7cb] bg-[#164d4a]/90' : 'border-[#d6b16a]/65 bg-[#161410]/85'}`}>↝<span>N</span></button>
+      </div>
+      {canInteract && interactionLabel && <div className="pointer-events-none absolute right-3 bottom-[calc(6.15rem+env(safe-area-inset-bottom))] max-w-48 -translate-y-12 rounded-lg border border-[#d3bc8e]/55 bg-[#161410]/85 px-2.5 py-1 text-right text-[10px] font-semibold text-[#f3ece0]">[E] {interactionLabel}</div>}
 
       {!canInteract && (
         <div className="pointer-events-none absolute bottom-[calc(6.5rem+env(safe-area-inset-bottom))] right-2 max-w-28 text-center text-[9px] text-[#f3ece0]/70 drop-shadow">

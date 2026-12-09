@@ -4,12 +4,7 @@ import type { AABBCollider } from '../../player/Collision';
 import type { FacilityConfig } from './SiteLayoutConfig';
 
 const MODEL_URL = '/models/PusatInformasiLeang-Leang.glb';
-const WALKABLE_NODE_NAMES = new Set([
-  'SM_Dek_Panggung',
-  'SM_Tangga_Anak',
-  'SM_Jalan_Setapak',
-]);
-const WALKABLE_NODE_PATTERNS = [/^SM_Dek_Panggung$/i, /^SM_Tangga_Anak$/i, /^SM_Jalan_Setapak$/i];
+const WALKABLE_NODE_PATTERNS = [/^SM_Dek_Panggung$/i, /^SM_Tangga_Anak$/i];
 
 /** Loads the Pusat Informasi model and exposes its walkable and blocking meshes. */
 export class InformationCenter {
@@ -50,11 +45,21 @@ export class InformationCenter {
       this.loadedScene = model;
 
       const colliders: AABBCollider[] = [];
+      const removedMeshes: THREE.Mesh[] = [];
       model.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
 
         const meshName = mesh.name.replace(/\.\d{3}$/, '');
+        // These two authored meshes occupy the marked Gambar 7 area: the
+        // curved low planter/basin and its broad connecting footpath. The
+        // replacement approach is routed with the shared VisitorPath GLB.
+        if (meshName === 'SM_Planter_Melengkung' || meshName === 'SM_Jalan_Setapak') {
+          mesh.userData.collisionIgnore = true;
+          mesh.userData.playerCollision = false;
+          removedMeshes.push(mesh);
+          return;
+        }
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.disposeMaterial = true;
@@ -85,6 +90,12 @@ export class InformationCenter {
           }
         }
       });
+
+      // Detach after traversal so Three.js can finish visiting the stable child list.
+      for (const mesh of removedMeshes) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+      }
 
       onModelReady(this.obstacleMeshes, colliders);
     } catch (error) {

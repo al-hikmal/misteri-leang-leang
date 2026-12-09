@@ -6,7 +6,8 @@ import {
   type LevelClearRecord,
 } from '../core/GameState';
 
-const STORAGE_KEY = 'misteri_leang_leang_save_v1';
+const STORAGE_KEY = 'misteri_leang_leang_story_v2';
+const LEGACY_STORAGE_KEY = 'misteri_leang_leang_save_v1';
 
 export interface SaveEnvelope {
   version: number;
@@ -72,7 +73,7 @@ export function applyPersistentArchiveProfile(
 
 export function serializeSaveEnvelope(state: GameStateData, nowIso = new Date().toISOString()): string {
   const envelope: SaveEnvelope = {
-    version: 2,
+    version: 4,
     savedAt: nowIso,
     state,
   };
@@ -86,34 +87,37 @@ export function deserializeSaveEnvelope(raw: string | null): SaveEnvelope | null
     if (!parsed || typeof parsed !== 'object' || !parsed.state) {
       return null;
     }
-    const base = createInitialGameState(
-      parsed.state.currentDifficulty ?? 'explorer',
-      parsed.state.currentLevel ?? 1,
-    );
+    const isStorySave = parsed.version === 4 && Array.isArray(parsed.state.completedObjectives);
+    // Old research-campaign saves are intentionally reset to the prologue. Keep only user settings.
+    const base = createInitialGameState(parsed.state.currentDifficulty ?? 'explorer', isStorySave ? (parsed.state.currentLevel ?? 0) : 0);
     const merged: GameStateData = {
       ...base,
       ...parsed.state,
-      collectedSampleIds: Array.isArray(parsed.state.collectedSampleIds) ? parsed.state.collectedSampleIds : [],
-      analyzedSampleIds: Array.isArray(parsed.state.analyzedSampleIds) ? parsed.state.analyzedSampleIds : [],
-      collectedArtifactIds: Array.isArray(parsed.state.collectedArtifactIds)
+      collectedResearchItems: isStorySave && Array.isArray(parsed.state.collectedResearchItems) ? parsed.state.collectedResearchItems : [],
+      collectedFragments: [],
+      collectedSampleIds: isStorySave && Array.isArray(parsed.state.collectedSampleIds) ? parsed.state.collectedSampleIds : [],
+      collectedFyiIds: isStorySave && Array.isArray(parsed.state.collectedFyiIds) ? parsed.state.collectedFyiIds : [],
+      analyzedSampleIds: isStorySave && Array.isArray(parsed.state.analyzedSampleIds) ? parsed.state.analyzedSampleIds : [],
+      collectedArtifactIds: isStorySave && Array.isArray(parsed.state.collectedArtifactIds)
         ? parsed.state.collectedArtifactIds
         : [],
-      analyzedArtifactIds: Array.isArray(parsed.state.analyzedArtifactIds) ? parsed.state.analyzedArtifactIds : [],
-      unlockedMuseumIds: Array.isArray(parsed.state.unlockedMuseumIds) ? parsed.state.unlockedMuseumIds : [],
-      discoveredHiddenRoutes: Array.isArray(parsed.state.discoveredHiddenRoutes)
+      analyzedArtifactIds: isStorySave && Array.isArray(parsed.state.analyzedArtifactIds) ? parsed.state.analyzedArtifactIds : [],
+      unlockedMuseumIds: isStorySave && Array.isArray(parsed.state.unlockedMuseumIds) ? parsed.state.unlockedMuseumIds : [],
+      unlockedAchievements: isStorySave && Array.isArray(parsed.state.unlockedAchievements) ? parsed.state.unlockedAchievements : ['first_expedition'],
+      discoveredHiddenRoutes: isStorySave && Array.isArray(parsed.state.discoveredHiddenRoutes)
         ? parsed.state.discoveredHiddenRoutes
         : [],
-      solvedPuzzleIds: Array.isArray(parsed.state.solvedPuzzleIds) ? parsed.state.solvedPuzzleIds : [],
+      solvedPuzzleIds: isStorySave && Array.isArray(parsed.state.solvedPuzzleIds) ? parsed.state.solvedPuzzleIds : [],
       researchMistakesTotal:
         typeof parsed.state.researchMistakesTotal === 'number' ? parsed.state.researchMistakesTotal : 0,
       archaeologistChallengeActive: Boolean(parsed.state.archaeologistChallengeActive),
       archaeologistChallengeCompleted: Boolean(parsed.state.archaeologistChallengeCompleted),
       replayVariants:
-        parsed.state.replayVariants && typeof parsed.state.replayVariants === 'object'
+        isStorySave && parsed.state.replayVariants && typeof parsed.state.replayVariants === 'object'
           ? { 0: 0, 1: 0, 2: 0, 3: 0, ...parsed.state.replayVariants }
           : { 0: 0, 1: 0, 2: 0, 3: 0 },
       levelClearStats:
-        parsed.state.levelClearStats && typeof parsed.state.levelClearStats === 'object'
+        isStorySave && parsed.state.levelClearStats && typeof parsed.state.levelClearStats === 'object'
           ? { ...parsed.state.levelClearStats }
           : {},
       graphicsSettings: {
@@ -126,8 +130,30 @@ export function deserializeSaveEnvelope(raw: string | null): SaveEnvelope | null
       },
       playerPosition: {
         ...base.playerPosition,
-        ...(parsed.state.playerPosition ?? {}),
+        ...(isStorySave ? parsed.state.playerPosition ?? {} : {}),
       },
+      inventory: isStorySave && Array.isArray(parsed.state.inventory) ? parsed.state.inventory : base.inventory,
+      journalEntries: isStorySave && Array.isArray(parsed.state.journalEntries) ? parsed.state.journalEntries : base.journalEntries,
+      currentAct: isStorySave ? parsed.state.currentAct ?? 1 : 1,
+      completedObjectives: isStorySave && Array.isArray(parsed.state.completedObjectives) ? parsed.state.completedObjectives : [],
+      collectedStoryItems: isStorySave && Array.isArray(parsed.state.collectedStoryItems) ? parsed.state.collectedStoryItems : [],
+      discoveredClues: isStorySave && Array.isArray(parsed.state.discoveredClues) ? parsed.state.discoveredClues : [],
+      scannedSymbols: isStorySave && Array.isArray(parsed.state.scannedSymbols) ? parsed.state.scannedSymbols : [],
+      litTorchIds: isStorySave && Array.isArray(parsed.state.litTorchIds) ? parsed.state.litTorchIds : [],
+      activatedEnvironmentalMechanisms: isStorySave && Array.isArray(parsed.state.activatedEnvironmentalMechanisms) ? parsed.state.activatedEnvironmentalMechanisms : [],
+      rescuedProfessor: isStorySave ? Boolean(parsed.state.rescuedProfessor) : false,
+      collectedHistoryFragments: isStorySave && Array.isArray(parsed.state.collectedHistoryFragments) ? parsed.state.collectedHistoryFragments : [],
+      altarSealed: isStorySave ? Boolean(parsed.state.altarSealed) : false,
+      ritualSequenceCorrect: isStorySave ? Boolean(parsed.state.ritualSequenceCorrect) : false,
+      relicTaken: isStorySave ? Boolean(parsed.state.relicTaken) : false,
+      finalDecision: isStorySave ? parsed.state.finalDecision ?? null : null,
+      endingType: isStorySave ? parsed.state.endingType ?? null : null,
+      gameCompleted: isStorySave ? Boolean(parsed.state.gameCompleted) : false,
+      hasResearchPermit: isStorySave ? Boolean(parsed.state.hasResearchPermit) : false,
+      stealthAlert: isStorySave ? Number(parsed.state.stealthAlert ?? 0) : 0,
+      currentLevel: isStorySave ? parsed.state.currentLevel ?? 0 : 0,
+      highestUnlockedLevel: isStorySave ? parsed.state.highestUnlockedLevel ?? 0 : 0,
+      completedQuests: isStorySave && Array.isArray(parsed.state.completedQuests) ? parsed.state.completedQuests : [],
     };
     return {
       version: parsed.version ?? 1,
@@ -142,7 +168,7 @@ export function deserializeSaveEnvelope(raw: string | null): SaveEnvelope | null
 export class SaveManager {
   static hasSave(): boolean {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    return deserializeSaveEnvelope(window.localStorage.getItem(STORAGE_KEY)) !== null;
+    return deserializeSaveEnvelope(window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY)) !== null;
   }
 
   static save(state: GameStateData): boolean {
@@ -158,7 +184,13 @@ export class SaveManager {
 
   static load(): SaveEnvelope | null {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    return deserializeSaveEnvelope(window.localStorage.getItem(STORAGE_KEY));
+    const current = window.localStorage.getItem(STORAGE_KEY);
+    if (current) return deserializeSaveEnvelope(current);
+    const legacy = deserializeSaveEnvelope(window.localStorage.getItem(LEGACY_STORAGE_KEY));
+    if (!legacy) return null;
+    const migrated = { ...legacy, version: 4 };
+    SaveManager.save(migrated.state);
+    return migrated;
   }
 
   static clear(): void {

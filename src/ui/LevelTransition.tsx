@@ -3,6 +3,7 @@ import React from 'react';
 interface LevelTransitionProps {
   title: string;
   subtitle: string;
+  targetLevel?: number;
   score: number;
   researchCount: number;
   onContinue: () => void;
@@ -11,6 +12,7 @@ interface LevelTransitionProps {
 export const LevelTransition: React.FC<LevelTransitionProps> = ({
   title,
   subtitle,
+  targetLevel = 1,
   score,
   researchCount,
   onContinue,
@@ -21,6 +23,22 @@ export const LevelTransition: React.FC<LevelTransitionProps> = ({
         <div className="text-xs tracking-[0.22em] text-[#d6b16a]">TRANSISI BAB EKSPEDISI</div>
         <h2 className="font-display text-2xl sm:text-3xl text-[#f6efe2]">{title}</h2>
         <p className="text-sm text-[#cfc4ae] leading-relaxed">{subtitle}</p>
+
+        <div className="text-left bg-[#211d16] border border-[#8e7446]/30 rounded-md p-4">
+          <div className="text-[10px] tracking-[0.16em] text-[#d6b16a]">CATATAN LAPANGAN</div>
+          <p className="text-xs text-[#d8cdb8] leading-relaxed mt-1">
+            Penelitian Oktaviana dan rekan (2024) melaporkan seni cadas berusia minimum 51.200 tahun di Leang
+            Karampuang, Maros-Pangkep. Angka ini merujuk pada situs tersebut, bukan penanggalan lukisan di Leang
+            Pettae.{' '}
+            <a href="https://www.nature.com/articles/s41586-024-07541-7" target="_blank" rel="noreferrer" className="underline text-[#e3b967]">Baca publikasi Nature</a>.
+          </p>
+          <div className="flex gap-1 mt-3" aria-label={`Progres babak ${targetLevel} dari 3`}>
+            {[1, 2, 3].map((level) => (
+              <div key={level} className={`h-1.5 flex-1 rounded ${level <= targetLevel ? 'bg-[#d6b16a]' : 'bg-[#554a36]'}`} />
+            ))}
+          </div>
+          <div className="text-[10px] text-[#a89d86] mt-1">BABAK {targetLevel} DARI 3 · RUTE BERLANJUT KE LEANG PETTAE</div>
+        </div>
 
         <div className="grid grid-cols-2 gap-3 bg-[#211d16] border border-[#8e7446]/30 rounded-md p-4">
           <div>

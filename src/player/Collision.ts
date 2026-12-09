@@ -41,6 +41,9 @@ export interface Vec2XZ {
   z: number;
 }
 
+/** Character asset height in world units (feet at y=0, head at y~=1.90). */
+export const PLAYER_COLLIDER_HEIGHT = 1.9;
+
 export interface StairMeshGroups {
   walkableMeshes: THREE.Mesh[];
   obstacleMeshes: THREE.Mesh[];
@@ -168,7 +171,7 @@ export function resolvePlayerCollision(
       const box = world.aabbs[i];
       if (playerY !== undefined) {
         if (box.maxY !== undefined && playerY >= box.maxY) continue;
-        if (box.minY !== undefined && playerY + 1.65 <= box.minY) continue;
+        if (box.minY !== undefined && playerY + PLAYER_COLLIDER_HEIGHT <= box.minY) continue;
       }
 
       const closestX = Math.max(box.minX, Math.min(px, box.maxX));
@@ -204,7 +207,7 @@ export function resolvePlayerCollision(
       const cyl = world.cylinders[i];
       if (playerY !== undefined) {
         if (cyl.maxY !== undefined && playerY >= cyl.maxY) continue;
-        if (cyl.minY !== undefined && playerY + 1.65 <= cyl.minY) continue;
+        if (cyl.minY !== undefined && playerY + PLAYER_COLLIDER_HEIGHT <= cyl.minY) continue;
       }
 
       const dx = px - cyl.x;
@@ -228,7 +231,7 @@ export function resolvePlayerCollision(
       // Sweep short horizontal rays around the capsule at torso and shoulder
       // height. Ray hits use the real GLB triangles, so stair treads stay open
       // while railings, sign panels, and cave walls block movement.
-      const heights = [0.25, 0.65, 1.1, 1.55];
+      const heights = [0.25, 0.65, 1.1, 1.55, PLAYER_COLLIDER_HEIGHT - 0.1];
       const rayOrigin = new THREE.Vector3();
       const horizontalCandidates = world.meshObstacles.filter((mesh) => {
         let bounds = mesh.userData.collisionBounds as THREE.Box3 | undefined;

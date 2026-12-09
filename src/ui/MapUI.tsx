@@ -1,5 +1,9 @@
 import React from 'react';
+import * as THREE from 'three';
 import { getDifficultyConfig, type GameStateData } from '../core/GameState';
+import { buildingPointToWorld } from '../environment/leang-leang/BuildingConfig';
+import { getNpcPlacements } from '../systems/NPCManager';
+import { getStoryObjectives } from '../systems/StoryProgression';
 
 interface MapUIProps {
   state: GameStateData;
@@ -25,15 +29,14 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
   const py = toSvgY(state.playerPosition.z);
   const yawDeg = (-state.playerPosition.yaw * 180) / Math.PI;
 
-  const isDiscovered = (id: string) => revealsAll || state.collectedResearchItems.includes(id);
 
   const levelTitle =
     state.currentLevel === 0
       ? 'Denah Ruang Penelitian Arkeologi (Prolog)'
       : state.currentLevel === 2
-        ? 'Peta Ekspedisi Lembah Karst Maros-Pangkep'
+        ? 'Rute Sungai Purba & Leang Pettakere'
         : state.currentLevel === 3
-          ? 'Peta Sanctum Bawah Karst: The Lost Archive'
+          ? 'Peta Eksplorasi Leang Pettae'
           : 'Peta Kawasan Taman Prasejarah Leang-Leang';
 
   const level2Stations = [
@@ -45,7 +48,16 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
   ];
 
   const l2HiddenFound = state.discoveredHiddenRoutes.includes('route_l2_spring_fissure');
-  const l3HiddenFound = state.discoveredHiddenRoutes.includes('route_l3_lost_sanctum');
+  const activeObjective = getStoryObjectives(state)[0];
+  const npcMarkers = getNpcPlacements(1).map((npc) => ({
+    id: npc.id,
+    name: npc.id === 'daeng_rannu' ? 'Daeng Rannu' : npc.id === 'dr_ratna' ? 'Daeng Baco' : 'Ardi',
+    x: npc.position[0],
+    z: npc.position[2],
+  })).concat(getNpcPlacements(0).map((npc) => {
+    const marker = buildingPointToWorld(new THREE.Vector3(...npc.position));
+    return { id: 'dr_ratna', name: 'Daeng Baco', x: marker.x, z: marker.z };
+  }));
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-auto bg-[#0c0b09]/84 flex items-center justify-center p-4">
@@ -100,49 +112,12 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
                 </>
               ) : state.currentLevel === 3 ? (
                 <>
-                  {/* Subterranean Sanctum Architectural Plan */}
-                  <rect x="92" y="34" width="118" height="190" fill="#cbb994" stroke="#5d462b" strokeWidth="2" />
-                  {/* Hidden Western Chamber */}
-                  <rect
-                    x="36"
-                    y="92"
-                    width="56"
-                    height="58"
-                    fill={l3HiddenFound || revealsAll ? '#b9a681' : '#cfc09e'}
-                    stroke="#5d462b"
-                    strokeWidth="1.5"
-                    strokeDasharray={l3HiddenFound ? undefined : '4 3'}
-                  />
-                  {(l3HiddenFound || revealsAll) && (
-                    <g>
-                      <text x="64" y="117" textAnchor="middle" fontSize="6.5" fill="#6b2319" fontWeight="bold">
-                        Jalur
-                      </text>
-                      <text x="64" y="127" textAnchor="middle" fontSize="6.5" fill="#6b2319" fontWeight="bold">
-                        Rahasia
-                      </text>
-                    </g>
-                  )}
-
-                  {/* Central Sanctum Dais */}
-                  <circle cx={toSvgX(0)} cy={toSvgY(-2.5)} r="20" fill="#b39767" stroke="#6c4d27" strokeWidth="1.5" />
-                  <text x={toSvgX(0)} y={toSvgY(-2.5) + 3} textAnchor="middle" fontSize="7" fill="#2d2114" fontWeight="bold">
-                    Altar Sanctum
-                  </text>
-
-                  {/* Challenge Terrace */}
-                  <rect x="112" y="42" width="78" height="24" fill="#a89474" stroke="#5d462b" strokeWidth="1" />
-                  <text x="151" y="57" textAnchor="middle" fontSize="6.8" fill="#1e3138" fontWeight="bold">
-                    Tantangan Arkeolog
-                  </text>
-
-                  {/* Stations */}
-                  {isDiscovered('l3_station_speleothem') && (
-                    <circle cx={toSvgX(8.2)} cy={toSvgY(2.0)} r="4.5" fill="#2c5e6b" />
-                  )}
-                  {isDiscovered('l3_station_toalean') && (
-                    <circle cx={toSvgX(-7.6)} cy={toSvgY(10.2)} r="4.5" fill="#2c5e6b" />
-                  )}
+                  <rect x="88" y={toSvgY(6)} width="124" height={toSvgY(-24.6) - toSvgY(6)} rx="18" fill="#cbb994" stroke="#5d462b" strokeWidth="2" />
+                  <circle cx={toSvgX(0)} cy={toSvgY(6)} r="5" fill="#b91c1c" />
+                  <text x={toSvgX(0) + 7} y={toSvgY(6)} fontSize="6" fill="#7f1d1d">Pintu masuk</text>
+                  <circle cx={toSvgX(0)} cy={toSvgY(-17.1)} r="5" fill="#ca8a04" />
+                  <text x={toSvgX(0) + 7} y={toSvgY(-17.1)} fontSize="6" fill="#7f1d1d">Panel lukisan</text>
+                  <text x="150" y="246" textAnchor="middle" fontSize="7" fill="#2d2114" fontWeight="bold">Lorong & lantai gua</text>
                 </>
               ) : (
                 <>
@@ -342,7 +317,7 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
                 <>
                   <rect x="28" y="42" width="54" height="150" rx="6" fill="#6b8d7a" opacity="0.6" />
                   <text x="34" y="122" fontSize="8" fill="#1e3127" fontWeight="bold">
-                    Sawah Maros
+                    Lanskap Karst
                   </text>
 
                   <path
@@ -389,6 +364,11 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
                     </g>
                   )}
 
+                  <g>
+                    <circle cx={toSvgX(0)} cy={toSvgY(-31)} r="7" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="1.2" />
+                    <text x={toSvgX(0) + 9} y={toSvgY(-31) + 2} fontSize="7" fill="#7f1d1d" fontWeight="bold">Leang Pettakere</text>
+                  </g>
+
                   {(revealsAll || state.solvedPuzzleIds.includes('puzzle_l2_karst_synthesis')) && (
                     <g>
                       <polygon
@@ -396,7 +376,7 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
                         fill="#b87b22"
                       />
                       <text x={toSvgX(-2.8) + 9} y={toSvgY(-22.5) + 3} fontSize="8" fill="#2d2114" fontWeight="bold">
-                        Monumen JEJAK
+                        Titik Pengamatan
                       </text>
                     </g>
                   )}
@@ -418,6 +398,27 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
               )}
 
               {/* Player Marker */}
+              {state.currentLevel === 1 && (
+                <>
+                  {[
+                    { x: -28, z: 23, label: 'Tenda Penelitian', visible: true, color: '#8b5e34' },
+                    { x: 38.5, z: -40, label: 'Leang Pettae', visible: true, color: '#8b5e34' },
+                    { x: 41, z: -84, label: 'Leang Pettakere', visible: state.discoveredClues.includes('discovery_leang_pettakere'), color: '#147c8b' },
+                    { x: 39, z: -114, label: 'Ruang Altar', visible: state.discoveredClues.includes('discovery_altar'), color: '#8b2f2f' },
+                  ].filter((mark) => mark.visible).map((mark) => (
+                    <g key={mark.label} transform={`translate(${toSvgX(mark.x)}, ${toSvgY(mark.z)})`}>
+                      <circle r="4" fill={mark.color} stroke="#fff7e6" strokeWidth="1" />
+                      <text x="6" y="2" fontSize="6.5" fill="#3b2b18" fontWeight="bold">{mark.label}</text>
+                    </g>
+                  ))}
+                </>
+              )}
+              {npcMarkers.map((npc) => (
+                <g key={npc.id} transform={`translate(${toSvgX(npc.x)}, ${toSvgY(npc.z)})`}>
+                  <circle r="5" fill="#236b56" stroke="#fff7e6" strokeWidth="1.2" />
+                  <text x="7" y="2" fontSize="6.5" fill="#17483a" fontWeight="bold">{npc.name}</text>
+                </g>
+              ))}
               <g transform={`translate(${px}, ${py}) rotate(${yawDeg})`}>
                 <polygon points="0,-8 6,6 0,3 -6,6" fill="#9c2c1b" stroke="#fff7e6" strokeWidth="1.2" />
               </g>
@@ -428,6 +429,7 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
             </svg>
             <div className="flex flex-wrap gap-4 text-xs text-[#c7bca7]">
               <span>Segitiga Merah: Posisi Arkeolog</span>
+              <span>Titik Hijau: NPC · {npcMarkers.map((npc) => npc.name).join(', ')}</span>
               {state.currentLevel === 1 && (
                 <>
                   <span>Kotak Cokelat: Pos Penjaga</span>
@@ -442,14 +444,19 @@ export const MapUI: React.FC<MapUIProps> = ({ state, onClose }) => {
               )}
               {state.currentLevel === 3 && (
                 <>
-                  <span>Pusat: Altar Sanctum & 4 Kepingan</span>
-                  <span>Titik Biru: Stasiun Riset Sanctum</span>
-                  <span>Sisi Barat: Jalur Rahasia The Lost Archive</span>
+                  <span>Titik Merah: Marker pintu masuk</span>
+                  <span>Titik Emas: Panel seni cadas dan marker inspeksi</span>
+                  <span>Lorong: lantai dalam gua Leang Pettae</span>
                 </>
               )}
             </div>
           </div>
         )}
+        <section className="border-t border-[#8e7446]/30 pt-3" aria-label="Misi kawasan">
+          <h3 className="text-[11px] tracking-[0.12em] text-[#d6b16a] mb-2">MISI KAWASAN</h3>
+          <p className="text-xs font-semibold text-[#f3ece0]">{activeObjective?.title ?? 'Jelajahi kawasan dan temukan petunjuk baru.'}</p>
+          <p className="mt-1 text-[10px] text-[#b5aa94]">Penanda lokasi rahasia terbuka saat cerita dan eksplorasi menemukannya. Anda bebas menjelajahi area lain.</p>
+        </section>
       </div>
     </div>
   );

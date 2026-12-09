@@ -6,6 +6,8 @@ import {
   evaluatePuzzleStage,
   type PuzzleStageDef,
 } from '../systems/PuzzleEngine';
+import { getGateQuiz } from '../data/gateQuizzes';
+import { FYI_BY_ID } from '../data/fyiData';
 
 interface PuzzleModalProps {
   puzzleId: string;
@@ -16,7 +18,7 @@ interface PuzzleModalProps {
   onClose: () => void;
 }
 
-export const PuzzleModal: React.FC<PuzzleModalProps> = ({
+const LegacyPuzzleModal: React.FC<PuzzleModalProps> = ({
   puzzleId,
   state,
   onUseHint,
@@ -388,4 +390,77 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
       </div>
     </div>
   );
+};
+
+const GateQuizModal: React.FC<PuzzleModalProps & { quizId: string }> = ({
+  quizId, state, onRecordMistake, onComplete, onClose,
+}) => {
+  const quiz = getGateQuiz(quizId)!;
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [mistakes, setMistakes] = useState(0);
+  const [selected, setSelected] = useState('');
+  const [showFyi, setShowFyi] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const question = quiz.questions[questionIndex];
+  const card = FYI_BY_ID.get(question.fyiId)!;
+
+  const submit = () => {
+    if (!selected) {
+      setFeedback({ ok: false, text: 'Pilih jawaban terlebih dahulu.' });
+      return;
+    }
+    if (selected !== question.correctOptionId) {
+      onRecordMistake();
+      setMistakes((value) => value + 1);
+      setFeedback({ ok: false, text: 'Belum tepat. Baca kembali Kartu FYI yang menjadi dasar soal ini.' });
+      return;
+    }
+    setFeedback({ ok: true, text: question.explanation });
+    if (questionIndex === quiz.questions.length - 1) {
+      onComplete(quiz.id, mistakes);
+      return;
+    }
+    window.setTimeout(() => {
+      setQuestionIndex((value) => value + 1);
+      setSelected('');
+      setShowFyi(false);
+      setFeedback(null);
+    }, 450);
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 pointer-events-auto bg-[#0c0b09]/90 flex items-center justify-center p-4">
+      <section role="dialog" aria-modal="true" aria-label={quiz.title} className="w-full max-w-2xl bg-[#181510] border border-[#c89b4b]/55 rounded-lg p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-[#8e7446]/30 pb-3">
+          <div>
+            <div className="text-[11px] tracking-widest text-[#d6b16a]">VERIFIKASI · {questionIndex + 1}/{quiz.questions.length} · BENAR {questionIndex}/{quiz.questions.length}</div>
+            <h2 className="font-display text-xl text-[#f6efe2] mt-1">{quiz.title}</h2>
+            <p className="text-xs text-[#b5aa94] mt-1">{quiz.subtitle}</p>
+          </div>
+          <button type="button" onClick={onClose} className="px-3 py-1.5 text-xs bg-[#2a241b] text-[#f3ece0] rounded">Tutup [Esc]</button>
+        </div>
+        <div className="mt-5">
+          <h3 className="text-sm font-semibold text-[#e3b967]">{question.prompt}</h3>
+          <div className="grid gap-2 mt-3">
+            {question.options.map((option) => (
+              <button key={option.id} type="button" onClick={() => setSelected(option.id)} className={`p-3 rounded border text-left text-sm ${selected === option.id ? 'bg-[#392e1d] border-[#d6b16a] text-white' : 'bg-[#211d16] border-[#8e7446]/30 text-[#d8ceb8]'}`}>{option.label}</button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setShowFyi((value) => !value)} className="mt-4 text-xs text-[#e3b967] underline">{showFyi ? 'Sembunyikan' : 'Baca ulang'} Kartu FYI: {card.title}</button>
+          {showFyi && <div className="mt-2 p-3 rounded border border-[#8e7446]/30 bg-[#211d16]"><p className="text-xs text-[#e8dfd0]">{card.summary}</p><p className="text-[11px] text-[#d6b16a] mt-2">{card.quizHint}</p></div>}
+          {feedback && <p className={`mt-3 text-xs ${feedback.ok ? 'text-[#89c98c]' : 'text-[#e7a18c]'}`}>{feedback.text}</p>}
+        </div>
+        <div className="flex items-center justify-between mt-5">
+          <span className="text-[11px] text-[#a89d86]">Kesalahan sesi: {mistakes}</span>
+          <button type="button" onClick={submit} className="px-5 py-2 bg-[#c89b4b] hover:bg-[#d8ac5c] text-xs font-semibold text-[#17130d] rounded">{questionIndex === quiz.questions.length - 1 ? 'Verifikasi laporan' : 'Periksa jawaban'}</button>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export const PuzzleModal: React.FC<PuzzleModalProps> = (props) => {
+  return getGateQuiz(props.puzzleId)
+    ? <GateQuizModal {...props} quizId={props.puzzleId} />
+    : <LegacyPuzzleModal {...props} />;
 };

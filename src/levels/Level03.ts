@@ -22,10 +22,12 @@ import {
   type BuiltLevel,
   type LevelBuildContext,
 } from './LevelTypes';
+import { addNpcsForLevel } from '../systems/NPCManager';
 
 export function buildLevel03(ctx: LevelBuildContext): BuiltLevel {
   const root = new THREE.Group();
   const { materials: mats, textures, interaction } = ctx;
+  addNpcsForLevel(3, root, interaction);
   const cylinders: CylinderCollider[] = [];
   const aabbs: AABBCollider[] = [];
   const obstacleMeshes: THREE.Object3D[] = [];

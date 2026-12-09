@@ -70,7 +70,9 @@ export class SiteLayout {
     pinsGroup.visible = false;
 
     for (const fac of Object.values(SITE_FACILITIES)) {
+      if (fac.id === 'bola_leppangeng') continue;
       const pin = new THREE.Group();
+      pin.name = `FacilityPin_${fac.id}`;
       pin.position.set(fac.position[0], fac.position[1] + 5.5, fac.position[2]);
 
       // Vertical pin pole
